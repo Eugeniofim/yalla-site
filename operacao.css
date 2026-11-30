@@ -1094,3 +1094,7 @@ small.oy-itja{display:inline-block;margin:2px 8px 4px}
 .wa-quem small{color:var(--ink-3);font-size:13px}
 .wa-quem[data-wacli]{border-color:var(--accent)}
 .crm-achou .linkbtn{display:inline;margin:0 0 0 6px;padding:0;font-size:inherit;color:var(--accent);text-decoration:underline}
+/* pagamento da viagem inteira (30/11/2026): a lista dos serviços aparece toda, sem rolagem escondida */
+.at-lista:has(.pg-via){max-height:none;overflow:visible}
+.at-res.pg-via{cursor:default}
+.at-lista .pg-sv{margin:0}

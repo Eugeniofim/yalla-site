@@ -1537,21 +1537,21 @@ function oyFechar(o) {
       ${sin > 0 && sin < falta ? `<label class="optin"><input type="radio" name="oyFPg" value="sinal"><span><b>O sinal · ${esc(oyM(sin, m))}</b></span></label>` : ''}
       ${falta > 0 ? `<label class="optin"><input type="radio" name="oyFPg" value="tudo"><span><b>Pagou tudo · ${esc(oyM(falta, m))}</b>${jaPago ? `<small>já tinha ${esc(oyM(jaPago, m))} registrado</small>` : ''}</span></label>` : `<p class="why">${jaPago ? 'Já está tudo pago ✓' : 'Sem valor para cobrar ainda.'}</p>`}
       <label class="optin"><input type="radio" name="oyFPg" value="outro"><span><b>Outro valor</b></span></label>
-      <label class="fld oy-fout" hidden>Valor (${esc(m)})<input type="number" min="0" step="0.01" inputmode="decimal" id="oyFOutro"></label>
+      <label class="fld oy-fout" hidden>Valor (${esc(m)})<input inputmode="decimal" id="oyFOutro" placeholder="ex.: 1,262.40"></label>
     </fieldset>
     <label class="fld oy-fcta" hidden>Onde caiu<select id="oyFConta"><option value="">escolha…</option>${opContaOpts('')}</select></label>
     ${emailCli && porCli ? `<label class="optin at-avisa"><input type="checkbox" id="atAvisa" checked><span><b>Mandar a reserva por e-mail</b><small>um e-mail só, com ${viram.length + ja.length > 1 ? `os ${viram.length + ja.length} serviços` : 'o serviço'} e o link da viagem · para ${esc(emailCli)} · e-mail enviado não volta</small></span></label>`
       : emailCli && typeof avisoPagoHtml === 'function' ? avisoPagoHtml(emailCli).replace('class="optin at-avisa"', 'class="optin at-avisa" hidden') : ''}
     <div class="btnrow"><button type="button" class="cta sm" id="oyFOk">${viram.length ? 'Fechou — criar as reservas' : 'Fechou'}</button></div>`);
   const modo = () => (d.querySelector('[name="oyFPg"]:checked') || {}).value || 'nada';
-  const outroV = () => Math.max(0, +String(d.querySelector('#oyFOutro').value).replace(',', '.') || 0);
+  const outroV = () => Math.max(0, numDigitado(d.querySelector('#oyFOutro').value));
   const av = d.querySelector('.at-avisa');
   const mostra = () => { const k = modo(); d.querySelector('.oy-fout').hidden = k !== 'outro'; d.querySelector('.oy-fcta').hidden = k === 'nada'; if (av && !porCli) av.hidden = !(k === 'tudo' || (k === 'outro' && outroV() >= falta)); };
   d.querySelectorAll('[name="oyFPg"]').forEach(r => r.onchange = mostra);
   d.querySelector('#oyFOutro').oninput = mostra;
   d.querySelector('#oyFOk').onclick = () => {
     const k = modo(), conta = d.querySelector('#oyFConta').value;
-    const valor = k === 'tudo' ? falta : k === 'sinal' ? sin : k === 'outro' ? Math.max(0, +String(d.querySelector('#oyFOutro').value).replace(',', '.') || 0) : 0;
+    const valor = k === 'tudo' ? falta : k === 'sinal' ? sin : k === 'outro' ? Math.max(0, numDigitado(d.querySelector('#oyFOutro').value)) : 0;
     if (valor > 0 && !conta) { toast('Em que conta caiu?'); d.querySelector('#oyFConta').focus(); return; }
     const bs = Orc.fecha(o.id, { sinalRecebido: false });
     /* o pagamento vai para as reservas deste orçamento, na ordem dos dias */

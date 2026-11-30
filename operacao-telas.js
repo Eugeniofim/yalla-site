@@ -826,6 +826,7 @@ function admFicha(arg) {
         ${c.whats ? `<a class="mini cta-ish" target="_blank" rel="noopener" href="${waLink('', opNum(c.whats))}">WhatsApp ${esc(c.whats)}</a>` : quemComprou && quemComprou.whats ? `<a class="mini" target="_blank" rel="noopener" href="${waLink('', opNum(quemComprou.whats))}">falar com ${esc(opPrimeiro(quemComprou.nome))} (quem comprou)</a>` : ''}
         ${c.email ? `<a class="mini" href="mailto:${esc(c.email)}">${esc(c.email)}</a>` : ''}
         ${c.insta ? `<a class="mini" target="_blank" rel="noopener" href="https://instagram.com/${esc(String(c.insta).replace(/^@/, ''))}">@${esc(String(c.insta).replace(/^@/, ''))}</a>` : ''}
+        ${ativas.some(b => Bookings.due(b) > 0) ? `<button class="mini strong" id="fcPag">💵 registrar pagamento</button>` : ''}
         ${!quemComprou ? `<a class="mini strong" href="#/adm/consulta" id="fcOrc">+ orçamento</a>` : ''}
       </div>
       <div class="kpis">
@@ -938,6 +939,8 @@ function admFicha(arg) {
   };
   $('#fcTfAdd').onclick = () => nova('tarefa');
   $('#fcNtAdd').onclick = () => nova('nota');
+  /* pagamento a partir da ficha (30/11/2026: o "O app lembra" mandava para cá e aqui não tinha o botão) */
+  const fpg = $('#fcPag'); if (fpg) fpg.onclick = () => { const dev = ativas.filter(b => Bookings.due(b) > 0); if (dev.length) ATALHO.pagto(dev[0], dev); };
   const fo = $('#fcOrc'); if (fo) fo.onclick = (e) => { e.preventDefault(); const o = Orc.cria({ origem: 'manual', status: 'rascunho', clienteKey: k, cliente: { nome: c.nome, whats: c.whats, email: c.email } }); go('/adm/consulta/' + o.id); };
 }
 function tfsHtmlFicha(tfs) {
@@ -3291,6 +3294,23 @@ function atReservas(q, soDevendo) {
     .sort((a, b) => ((a.date >= hoje) === (b.date >= hoje) ? (a.date >= hoje ? a.date.localeCompare(b.date) : b.date.localeCompare(a.date)) : a.date >= hoje ? -1 : 1))
     .slice(0, 12);
 }
+/* o que ela digita no valor: "1,262.40", "1.262,40", "1262,4", "US$ 1262" (30/11/2026: "1,262.40" virava zero) */
+function numDigitado(v) {
+  let s = String(v == null ? '' : v).replace(/[^\d.,]/g, ''); if (!s) return 0;
+  const u = Math.max(s.lastIndexOf(','), s.lastIndexOf('.'));
+  s = u >= 0 && /^\d{1,2}$/.test(s.slice(u + 1)) ? s.slice(0, u).replace(/[.,]/g, '') + '.' + s.slice(u + 1) : s.replace(/[.,]/g, '');
+  const n = parseFloat(s); return isNaN(n) ? 0 : n;
+}
+const pgCent = (n) => Math.round((+n || 0) * 100) / 100;
+/* a viagem do cliente: os serviços dele que ainda devem, na ordem dos dias (sem cadastro: só aquela reserva) */
+function pgViagem(b, daFicha) {
+  if (!b) return [];
+  const deve = (x) => x && x.status !== 'cancelled' && Bookings.due(x) > 0.004;   /* 0,004: sobra de conta com centavos */
+  /* da ficha: as reservas que a ficha mostra (Cadastro.reservas acha também as sem cadastro ligado) */
+  const l = Array.isArray(daFicha) ? daFicha.filter(deve) : b.clienteId ? DB.bookings.filter(x => x.clienteId === b.clienteId && deve(x)) : [];
+  if (deve(b) && !l.some(x => x.id === b.id)) l.push(b);
+  return l.sort((x, y) => ((x.date || '') + (x.time || '')).localeCompare((y.date || '') + (y.time || '')));
+}
 function atLinhaReserva(b) {
   return `<button class="at-res" data-res="${esc(b.id)}"><b>${esc(b.name)}</b><span>${crmData(b.date)} · ${esc(nomeDoServico(b))}</span><small>${esc(b.code || '')}${Bookings.due(b) > 0 ? ' · falta ' + valorReserva(b, Bookings.due(b)) : ' · pago ✓'}</small></button>`;
 }
@@ -3369,35 +3389,67 @@ const ATALHO = {
       d.close(); toast('Cliente cadastrada'); go(fichaHref(c).slice(1));
     };
   },
-  pagto(jaEscolhida) {
+  /* O PAGAMENTO É DA VIAGEM, NÃO DO PASSEIO (30/11/2026, a Milla: "tô tentando registrar pagamento e não me dá a
+     opção. Fica em 0"). Ela digitou o resto da viagem da Luciana (1,262.40, com vírgula de milhar) e o app (1) lia
+     "1,262.40" como zero e (2) só deixava pagar o passeio do botão (The View, faltavam US$ 21,30). Agora o valor
+     aceita 1,262.40 / 1.262,40 / 1262,4 e o pagamento vai para os serviços do cliente que ainda devem, na ordem
+     dos dias (como no "Fechou" do orçamento). Ela vê a lista e desmarca o que não entra. */
+  pagto(jaEscolhida, daFicha) {
     const d = opJanela('💵 Registrar pagamento', `<p class="why">Quem pagou?</p><input class="at-q" type="search" placeholder="🔎 nome, código ou WhatsApp"><div class="at-lista"></div><div id="atPg"></div>`);
-    const escolhe = (b) => {
-      const falta = Bookings.due(b);
-      d.querySelector('.at-lista').innerHTML = atLinhaReserva(b); d.querySelector('.at-q').hidden = true;
+    const escolhe = (b0) => {
+      const via = pgViagem(b0, daFicha); if (!via.length) { d.close(); toast('Esta viagem já está paga ✓'); return; }
+      const b = via[0], varios = via.length > 1;
+      const marcadas = () => varios ? via.filter(x => { const c = d.querySelector(`[data-pgb="${x.id}"]`); return !c || c.checked; }) : via;
+      const faltaDe = (l) => pgCent(l.reduce((s, x) => s + Bookings.due(x), 0));
+      let falta = faltaDe(via);
+      const email = (via.find(x => podeAvisarPago(x)) || {}).email || '';
+      d.querySelector('.at-lista').innerHTML = varios
+        ? `<div class="at-res pg-via"><b>${esc(b.name)}</b><span>viagem · ${via.length} serviços que ainda devem</span><small>falta ${valorReserva(b, falta)}</small></div>
+           <p class="why">O valor vai para os serviços na ordem dos dias. Desmarque o que não entra neste pagamento.</p>
+           ${via.map(x => `<label class="optin pg-sv"><input type="checkbox" data-pgb="${esc(x.id)}" checked><span><b>${crmData(x.date)} · ${esc(nomeDoServico(x))}</b><small>${esc(x.code || '')} · falta ${valorReserva(x, Bookings.due(x))}</small></span></label>`).join('')}`
+        : atLinhaReserva(b);
+      d.querySelector('.at-q').hidden = true;
       d.querySelector('#atPg').innerHTML = `
-        <div class="frow"><label class="fld">Valor (${moedaSigla()})<input id="atVal" inputmode="decimal" value="${falta}"></label>
+        <div class="frow"><label class="fld">Valor (${moedaSigla()})<input id="atVal" inputmode="decimal" value="${falta.toFixed(2)}"></label>
           <label class="fld">Onde caiu<select id="atConta"><option value="">escolha…</option>${Contas.all().map(c => `<option value="${esc(c.id)}">${esc(c.nome)}</option>`).join('')}<option value="${CONTA_PRESTADOR}">${esc(Contas.nome(CONTA_PRESTADOR))}</option></select></label></div>
+        <p class="why pg-passa" hidden></p>
         <label class="fld">Comprovante (foto ou PDF) — vai para a ficha e para a pasta do cliente no Google Drive<input id="atArq" type="file" accept="image/*,application/pdf"></label>
-        ${podeAvisarPago(b) ? avisoPagoHtml(b.email) : ''}
-        <button class="cta sm" id="atPgOk">Registrar ${eur(falta)}</button>`;
-      const val = d.querySelector('#atVal'), bt = d.querySelector('#atPgOk'), av = d.querySelector('.at-avisa');
-      val.oninput = () => { const v = +String(val.value).replace(',', '.') || 0; bt.textContent = 'Registrar ' + eur(v); if (av) av.hidden = v < falta; };
+        ${email ? avisoPagoHtml(email) : ''}
+        <button class="cta sm" id="atPgOk">Registrar ${valorReserva(b, falta)}</button>`;
+      const val = d.querySelector('#atVal'), bt = d.querySelector('#atPgOk'), av = d.querySelector('.at-avisa'), passa = d.querySelector('.pg-passa');
+      let mexeu = false;
+      const pinta = () => {
+        const n = numDigitado(val.value), v = Math.min(n, falta);
+        bt.textContent = 'Registrar ' + valorReserva(b, v); bt.disabled = !(v > 0);
+        passa.hidden = !(n > falta + 0.004); if (!passa.hidden) passa.textContent = `Passa do que falta (${valorReserva(b, falta)}): registro só ${valorReserva(b, falta)}.`;
+        if (av) av.hidden = v < falta || !marcadas().length;
+      };
+      val.oninput = () => { mexeu = true; pinta(); };
+      d.querySelectorAll('[data-pgb]').forEach(c => c.onchange = () => { falta = faltaDe(marcadas()); if (!mexeu) val.value = falta.toFixed(2); pinta(); });
+      pinta();
       bt.onclick = async () => {
         const conta = d.querySelector('#atConta').value; if (!conta) return toast('Em que conta caiu?');
-        const p = registraPagamento(b.id, { valor: +String(val.value).replace(',', '.') || 0, conta }); if (!p) return toast('Nada a registrar (já está pago?)');
+        const l = marcadas(); if (!l.length) return toast('Marque pelo menos um serviço.');
+        let resto = pgCent(Math.min(numDigitado(val.value), faltaDe(l)));
+        if (!(resto > 0)) return toast('Escreva o valor que caiu.');
+        const total = resto, feitos = [];
+        for (const x of l) { if (resto <= 0) break; const q = pgCent(Math.min(resto, Bookings.due(x))); if (q > 0) { const p = registraPagamento(x.id, { valor: q, conta }); if (p) { feitos.push({ b: x, p }); resto = pgCent(resto - p.amount); } } }
+        if (!feitos.length) return toast('Nada a registrar (já está pago?)');
         const f = d.querySelector('#atArq').files[0];
         if (f) {
           const c = b.clienteId ? Cadastro.get(b.clienteId) : null;
-          const { arquivo } = Arquivos.guarda({ blob: f, nome: `${isoToday()} comprovante ${eur(p.amount).replace(/\s/g, '')} ${b.code || ''}`.trim(), tipo: 'comprovante', clienteId: b.clienteId, clienteNome: (c && c.nome) || b.name, bookingId: b.id });
-          p.arquivoId = arquivo.id; _opSaveBooking(b);
+          const { arquivo } = Arquivos.guarda({ blob: f, nome: `${isoToday()} comprovante ${eur(total).replace(/\s/g, '')} ${feitos.map(x => x.b.code).filter(Boolean).join(' ')}`.trim(), tipo: 'comprovante', clienteId: b.clienteId, clienteNome: (c && c.nome) || b.name, bookingId: feitos[0].b.id });
+          for (const x of feitos) { x.p.arquivoId = arquivo.id; _opSaveBooking(x.b); }
         }
         Tarefas.sincroniza();
-        const avisou = !!(av && !av.hidden && d.querySelector('#atAvisa').checked && Bookings.due(b) <= 0 && podeAvisarPago(b) && Bookings.confirmarCliente(b.id));
-        d.close(); toast(`💵 ${valorReserva(b, p.amount)} registrado · ${Contas.nome(conta)}${Bookings.due(b) ? ' · ainda falta ' + valorReserva(b, Bookings.due(b)) : ' · pago ✓'}${avisou ? (typeof kitPorCliente === 'function' && kitPorCliente() ? ' · reserva da viagem indo por e-mail' : ' · voucher pago indo por e-mail') : ''}`);
+        const aindaFalta = faltaDe(via);
+        const avisou = !!(av && !av.hidden && d.querySelector('#atAvisa').checked && faltaDe(l) <= 0)
+          && l.filter(x => Bookings.due(x) <= 0 && podeAvisarPago(x) && Bookings.confirmarCliente(x.id)).length > 0;
+        d.close(); toast(`💵 ${valorReserva(b, total)} registrado · ${Contas.nome(conta)}${feitos.length > 1 ? ` · em ${feitos.length} serviços` : ''}${aindaFalta > 0 ? ' · ainda falta ' + valorReserva(b, aindaFalta) : varios ? ' · viagem paga ✓' : ' · pago ✓'}${avisou ? (typeof kitPorCliente === 'function' && kitPorCliente() ? ' · reserva da viagem indo por e-mail' : ' · voucher pago indo por e-mail') : ''}`);
         route();
       };
     };
-    if (jaEscolhida && jaEscolhida.id) { if (Bookings.due(jaEscolhida) <= 0) { d.close(); toast('Esta reserva já está paga ✓'); return; } escolhe(jaEscolhida); } else atBusca(d, true, escolhe);
+    if (jaEscolhida && jaEscolhida.id) escolhe(jaEscolhida); else atBusca(d, true, escolhe);
   },
   async drive() {
     const u = Backup.ultimo(), temPasta = bkpTemPasta(), fila = Arquivos.pendentes().length;
