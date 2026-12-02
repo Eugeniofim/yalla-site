@@ -83,7 +83,7 @@ function yrLevaParaCrm(cx) {
     if (p.usuario && c.igUsuario !== p.usuario) { c.igUsuario = p.usuario; mudou = true; }
     if (mudou) c.atualizado = new Date().toISOString();
     for (const r of p.recados || []) {
-      if (!r.id || Orc.all().some(o => o.recadoId === r.id)) continue;
+      if (!r.id || Orc.all().some(o => o.recadoId === r.id) || yrRecadosFora()[r.id]) continue;
       const notas = [
         `Pedido anotado pelo robô do Instagram${r.quando ? ' em ' + new Date(r.quando).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }) : ''}`,
         r.assunto && 'O que quer: ' + r.assunto, r.quando_quer && 'Quando: ' + r.quando_quer, r.dia && 'Dia: ' + r.dia + (r.hora ? ' ' + r.hora : ''),
@@ -181,6 +181,24 @@ const yrFio = (h) => !h || h.carregando ? '<p class="ibSis">Carregando a convers
   : '<p class="ibSis">Sem mensagens para mostrar.</p>';
 const yrRecadoHtml = (r) => `<div class="yrRec"><b>Pedido anotado pelo robô</b>${r.assunto ? `<p>${esc(r.assunto)}</p>` : ''}
   <dl>${[['Quando', r.quando_quer || (r.dia ? (typeof opCurta === 'function' ? opCurta(r.dia) : r.dia) : '')], ['WhatsApp', r.contato], ['E-mail', r.email], ['Resumo', r.resumo]].filter(x => x[1]).map(([k, v]) => `<dt>${k}</dt><dd>${esc(v)}</dd>`).join('')}</dl></div>`;
+
+/* ---------- apagou o orçamento que veio do robô: o pedido não volta (01/12/2026) ----------
+   A Milla pediu "apagar" no "Precisa de você". O recado continua no cofre, e a sincronia (a cada 10 min) criaria o
+   orçamento de novo. Guarda o recadoId apagado em DB.privado.recadosFora (sincroniza: itens 'privado'). */
+function yrRecadosFora() {
+  DB.privado = DB.privado || {};
+  if (!DB.privado.recadosFora || typeof DB.privado.recadosFora !== 'object') DB.privado.recadosFora = {};
+  return DB.privado.recadosFora;
+}
+if (typeof Orc !== 'undefined' && Orc && typeof Orc.remove === 'function' && !Orc._yrFora) {
+  const _rmYr = Orc.remove;
+  Orc.remove = function (id) {
+    const o = (DB.orcamentos || []).find(x => x && x.id === id);
+    if (o && o.recadoId) yrRecadosFora()[o.recadoId] = new Date().toISOString().slice(0, 10);
+    return _rmYr.call(this, id);
+  };
+  Orc._yrFora = true;
+}
 
 /* ---------- "Precisa de você" (26/11/2026) ----------
    O Eugênio: o pedido que o robô anotou aparecia igual aos outros, sem dizer de onde veio nem como responder.

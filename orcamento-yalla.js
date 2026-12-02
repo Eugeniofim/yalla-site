@@ -30,14 +30,22 @@
 
 /* ---------- os textos dela (do PDF de proposta que ela já manda) ---------- */
 const PP_POLITICA = 'Até 72 horas antes do cronograma: reembolso integral dos serviços, exceto valores de atividades terceirizadas (deserto, ingressos, iate, helicóptero e tour compartilhado). Até 48 horas: reembolso de 50%. Menos de 48 horas ou não comparecimento: sem reembolso. Taxas bancárias não são reembolsáveis. Política válida inclusive em caso de força maior, como fechamento de aeroportos, condições climáticas e restrições governamentais.';
-const PP_CONDICOES = 'Parcelamento em até 12x no cartão.\nHora extra de tour: USD 69, quando aplicável.';
+/* o texto de antes (12x): o orçamento que guardou exatamente ele nunca teve as condições mexidas → mostra o de agora.
+   As parcelas saem dos Termos dela (parcelasCartao, app.js; 01/12/2026: "mudei pra 18x mas não reflete no orçamento"). */
+const PP_CONDICOES_ANTIGO = 'Parcelamento em até 12x no cartão.\nHora extra de tour: USD 69, quando aplicável.';
+const ppCondPadrao = () => `Parcelamento em até ${typeof parcelasCartao === 'function' ? parcelasCartao() : 12}x no cartão.\nHora extra de tour: USD 69, quando aplicável.`;
+const ppCondDe = (o) => {
+  const c = o && o.condicoes;
+  return c != null && String(c).replace(/\s+/g, ' ').trim() !== PP_CONDICOES_ANTIGO.replace(/\s+/g, ' ') ? c : ppTextoPadrao('condicoes');
+};
 const PP_DIFERENCIAL = 'Experiência nos Emirados desde 2010. Empresa 100% licenciada nos Emirados. Guias brasileiros e parceiros devidamente licenciados. Roteiros planejados para conforto e otimização do tempo, com acompanhamento e suporte no seu idioma preferido.';
 /* a mensagem que vai com o link da proposta (13/11/2026, o texto dela: "preciso que seja essa resposta").
    {nome} = o primeiro nome do cliente, {link} = o link da proposta, {negocio} = o nome do negócio. */
 const PP_MSG_WHATS = 'Olá, {nome}! Tudo bem?\n\nPreparei a sua proposta de experiências com a {negocio}: os passeios com fotos, o que está incluso e o investimento:\n{link}\n\n⚠️Lembrando que:\n\n✅ Empresa é licenciada nos Emirados\n✅ Guias, motoristas e parceiros são devidamente licenciados\n✅ Trabalhamos com Plano de pagamento bem flexível em até 12x no cartão! 🙌\n\nDá uma olhada e me diga se tiver alguma dúvida e/ou feedback, por gentileza?\n\nGratidão!🙏';
+const ppMsgPadrao = () => PP_MSG_WHATS.replace('em até 12x', 'em até ' + (typeof parcelasCartao === 'function' ? parcelasCartao() : 12) + 'x');
 const ppTextoPadrao = (k) => {
   const s = DB.settings || {};
-  return k === 'politica' ? (s.propPolitica || PP_POLITICA) : k === 'condicoes' ? (s.propCondicoes || PP_CONDICOES) : (s.propDiferencial || PP_DIFERENCIAL);
+  return k === 'politica' ? (s.propPolitica || PP_POLITICA) : k === 'condicoes' ? (s.propCondicoes || ppCondPadrao()) : (s.propDiferencial || PP_DIFERENCIAL);
 };
 const PP_MOEDA_NOME = { USD: 'dólares americanos', AED: 'dirhams dos Emirados', EUR: 'euros', BRL: 'reais' };
 
@@ -515,8 +523,13 @@ if (typeof kitServico === 'function') {
     const foto = v('foto', 'orcFoto'); if (foto) sv.foto = foto;
     sv.inclui = lista(v('incluso', 'orcIncluso'));
     sv.naoInclui = lista(v('naoIncluso', 'orcNaoIncluso'));
-    const obs = i ? (OY_OBS_INTERNA.test(i.obs || '') ? '' : String(i.obs || '').trim()) : String(b.orcObs || '').trim();
-    if (obs) sv.obs = obs; else delete sv.obs;
+    const obsI = i ? (OY_OBS_INTERNA.test(i.obs || '') ? '' : String(i.obs || '').trim()) : String(b.orcObs || '').trim();
+    /* + o que ela escreveu na Observação da reserva (02/12/2026: no YE-4035 a observação da ficha não chegava ao kit,
+       porque daqui só saía a do orçamento, vazia). A cópia que o Fechou pôs (igual à do orçamento) não repete. */
+    const obsB = String(b.obsOp || '').trim(), copia = obsB === String(b.orcObs || '').trim();
+    const obsR = obsB && !copia && !OY_OBS_INTERNA.test(obsB) ? obsB : '';
+    const obs = !obsR ? obsI : !obsI || obsR.includes(obsI) ? obsR : obsI.includes(obsR) ? obsI : obsI + '\n' + obsR;
+    if (obs) sv.obs = obs.slice(0, 1500); else delete sv.obs;
     sv.paradas = [];
     if (sv.tipo !== 'transfer') sv.levar = [];   /* no transfer ficam as instruções do motorista (é logística, não o serviço) */
     sv.cancel = '';
@@ -618,7 +631,7 @@ function ppDados(o) {
     pagarCrianca: oyPagModo(o) === 'pessoa' && +o.criancas > 0 && /^https:\/\//i.test(String(o.linkPagamentoCrianca || '').trim()) ? String(o.linkPagamentoCrianca).trim() : '',
     pagarModo: oyPagModo(o), pagarValor: oyPagValor(o).v, pagarValorCrianca: oyPagValor(o).vc,
     politica: o.politica != null ? o.politica : ppTextoPadrao('politica'),
-    condicoes: o.condicoes != null ? o.condicoes : ppTextoPadrao('condicoes'),
+    condicoes: ppCondDe(o),
     diferencial: o.diferencial != null ? o.diferencial : ppTextoPadrao('diferencial'),
   };
 }
@@ -837,7 +850,7 @@ function ppRepublica(o) {
   _ppRepub = setTimeout(() => { ppLink(Orc.get(o.id) || o).catch(() => {}); }, 2500);
 }
 function ppMensagem(o, url) {
-  const n = opPrimeiro(o.cliente.nome), t = String((DB.settings && DB.settings.propMsgWhats) || PP_MSG_WHATS);
+  const n = opPrimeiro(o.cliente.nome), t = String((DB.settings && DB.settings.propMsgWhats) || ppMsgPadrao());
   const msg = t.replace(/\{negocio\}/g, guiaNegocio()).replace(/,?[ \t]*\{nome\}/g, n ? ', ' + n : '');
   return /\{link\}/.test(msg) ? msg.replace(/\{link\}/g, url) : msg + '\n\n' + url;
 }
@@ -1047,6 +1060,10 @@ function oyTela(id) {
             <output id="oy-${k}">${+o[k] || 0}</output>
             <button type="button" data-step="${k}" data-d="1" aria-label="mais">+</button></div></div>`).join('')}
       </div>
+      <!-- a observação do orçamento (02/12/2026, a Milla: "Podemos adicionar um campo pra colocar alguma info extra que vai
+           aparecer no orçamento? Por exemplo: criança de 1.5 anos (que não paga mas tem que contar como passageiro)").
+           O campo já existia, escondido em Mais opções; agora fica aqui, junto das pessoas. -->
+      <label class="fld oy-obsc">Observação <small class="why">sai na proposta do cliente</small><textarea id="oyObs" rows="2" placeholder="Ex.: + 1 bebê de 1 ano e meio (não paga, mas conta como passageiro)">${esc(o.obs)}</textarea></label>
       <div class="oy-hots"><span class="op-lbl">Hotéis</span>
         ${(oyHoteis(o, true).length ? oyHoteis(o, true) : [{ de: '', ate: '', nome: '', situacao: '' }]).map((h, k) => `<div class="oy-hot" data-h="${k}">
           <label class="fld"><span class="sr">Hotel</span><input data-hk="nome" value="${esc(h.nome || '')}" placeholder="Ex.: Sofitel Downtown" aria-label="Hotel" autocomplete="off"></label>
@@ -1082,7 +1099,8 @@ function oyTela(id) {
     ${fechado ? (() => { const bs = (o.bookingIds || []).map(bid => Bookings.get(bid)).filter(Boolean);
       return `<section class="card oy-card oy-fechou"><div class="oy-hrow"><h2 class="oy-h">Fechou${o.fechadoEm ? ' em ' + esc(opCurta(o.fechadoEm)) : ''}</h2><span class="oy-sub">${bs.length} ${bs.length === 1 ? 'reserva' : 'reservas'}</span></div>
         ${bs.length && typeof Kit !== 'undefined' ? `<button type="button" class="cta oy-kitb" id="oyKit" data-kitb="${esc(Kit.daReserva(bs[0]))}">Roteiro da viagem</button><p class="why">O que o cliente recebe depois da compra: o roteiro dia a dia com os horários, os encontros e o pagamento, em link ou PDF.</p>` : ''}
-        <p class="why oy-fechou-dica">Mudou dia ou horário? Mude aqui nos serviços, ou na reserva (Ver as reservas → Detalhes). A reserva, a agenda e o roteiro do cliente acompanham.${bs.some(b => b.semHora) ? ` <b>${bs.filter(b => b.semHora).length === 1 ? '1 serviço está' : bs.filter(b => b.semHora).length + ' serviços estão'} sem horário.</b>` : ''}</p>
+        ${typeof oyAcertoHtml === 'function' ? oyAcertoHtml(o) : ''}
+        <p class="why oy-fechou-dica">Mudou dia, horário ou valor? Mude aqui nos serviços, ou na reserva (Ver as reservas → Detalhes). A reserva, a agenda e o roteiro do cliente acompanham.${bs.some(b => b.semHora) ? ` <b>${bs.filter(b => b.semHora).length === 1 ? '1 serviço está' : bs.filter(b => b.semHora).length + ' serviços estão'} sem horário.</b>` : ''}</p>
         <details class="oy-res"><summary>Ver as reservas</summary>${bs.map(b => opCardServico(b, { comData: true })).join('')}</details></section>`; })()
       : o.status === 'enviado' || oyJaReservadas(o).length ? `<section class="card oy-card oy-fechou"><div class="oy-hrow"><h2 class="oy-h">O cliente fechou?</h2></div>
         <p class="why">${oyJaReservadas(o).length ? 'A cliente já reservou pelo site: o Fechou liga essa reserva ao orçamento (não cria outra), marca o que ela pagou e abre o roteiro da viagem.' : 'Cada serviço vira reserva e abre o roteiro da viagem, pronto para mandar no WhatsApp, por link ou PDF.'}</p>
@@ -1098,12 +1116,11 @@ function oyTela(id) {
         <label class="fld">VAT (%)<input type="number" min="0" max="30" step="0.5" inputmode="decimal" id="oyVat" value="${o.vatPct != null && o.vatPct !== '' ? +o.vatPct : OY_VAT}"></label>
         <div class="fld"><span>Sinal / sua margem</span><b class="oy-num">${esc(oyM(Orc.sinal(o), m))}${custoTot ? ' · ' + esc(oyM(Orc.total(o) - custoTot, m)) : ''}</b></div>
       </div>
-      <label class="fld">Observação para o cliente (vai na proposta)<textarea id="oyObs" rows="2">${esc(o.obs)}</textarea></label>
       <label class="fld">Condições e cancelamento<textarea id="oyPol" rows="5">${esc(o.politica != null ? o.politica : ppTextoPadrao('politica'))}</textarea></label>
-      <label class="fld">Linhas em destaque (uma por linha)<textarea id="oyCond" rows="2">${esc(o.condicoes != null ? o.condicoes : ppTextoPadrao('condicoes'))}</textarea></label>
+      <label class="fld">Linhas em destaque (uma por linha)<textarea id="oyCond" rows="2">${esc(ppCondDe(o))}</textarea></label>
       <label class="fld">O diferencial<textarea id="oyDif" rows="3">${esc(o.diferencial != null ? o.diferencial : ppTextoPadrao('diferencial'))}</textarea></label>
       <button type="button" class="mini" id="oyPadrao">usar estes textos em todas as propostas</button>
-      <label class="fld">Mensagem do WhatsApp <small class="why">(vai junto com o link; vale para todas as propostas. {nome} vira o primeiro nome do cliente e {link}, o link)</small><textarea id="oyMsgWa" rows="9">${esc((DB.settings && DB.settings.propMsgWhats) || PP_MSG_WHATS)}</textarea></label>
+      <label class="fld">Mensagem do WhatsApp <small class="why">(vai junto com o link; vale para todas as propostas. {nome} vira o primeiro nome do cliente e {link}, o link)</small><textarea id="oyMsgWa" rows="9">${esc((DB.settings && DB.settings.propMsgWhats) || ppMsgPadrao())}</textarea></label>
       ${o.conversa ? `<details class="oy-conv"><summary>A conversa original</summary><pre class="pdmsg">${esc(o.conversa)}</pre></details>` : ''}
       <div class="orc-links"><span class="op-lbl">Arquivo: ${esc(Orc.nomeArquivo(o))}</span>
         ${(o.links || []).map(l => `<a class="mini" target="_blank" rel="noopener" href="${esc(l.url)}">${esc(l.nome)}</a>`).join('')}
@@ -1351,7 +1368,7 @@ function oyLiga(o) {
   $('#oyHotAdd').onclick = () => { oyLe(o); o.hoteis = [...oyHoteis(o, true), { nome: '', de: '', ate: '', situacao: '' }]; Orc.salva(o); re(); };
   $$('[data-hrm]').forEach(b => b.onclick = () => { oyLe(o); o.hoteis = oyHoteis(o, true).filter((_, k) => k !== +b.dataset.hrm); o.hotel = (o.hoteis.find(h => String(h.nome || '').trim()) || {}).nome || ''; Orc.salva(o); re(); });
   const det = document.querySelector('.oy-mais'); if (det) det.ontoggle = () => { S.mais = det.open; };
-  $('#oyMsgWa').onchange = (e) => { const v = e.target.value.trim(); if (!v || v === PP_MSG_WHATS) delete DB.settings.propMsgWhats; else DB.settings.propMsgWhats = v; save(); toast('Mensagem do WhatsApp salva'); };
+  $('#oyMsgWa').onchange = (e) => { const v = e.target.value.trim(); if (!v || v === PP_MSG_WHATS || v === ppMsgPadrao()) delete DB.settings.propMsgWhats; else DB.settings.propMsgWhats = v; save(); toast('Mensagem do WhatsApp salva'); };
   $('#oyPadrao').onclick = () => { oyLe(o); DB.settings.propPolitica = o.politica; DB.settings.propCondicoes = o.condicoes; DB.settings.propDiferencial = o.diferencial; save(); Orc.salva(o); toast('Textos guardados para as próximas propostas'); };
   $('#orLkAdd').onclick = () => { oyLe(o); const r = Orc.linkAdd(o.id, $('#orLkNome').value, $('#orLkUrl').value); if (r && r.erro) return toast(r.erro); re(); };
   $('#oyApaga').onclick = () => { if (confirm('Apagar este orçamento?')) { Orc.remove(o.id); go('/adm/consulta'); } };
@@ -2136,6 +2153,193 @@ if (typeof cloudUpdateBooking === 'function') {
   const _cubF = cloudUpdateBooking;
   cloudUpdateBooking = function (b) { try { oyReservaMudou(b); } catch (e) {} return _cubF.apply(this, arguments); };
 }
+/* =====================================================
+   O VALOR DO ORÇAMENTO FECHADO TAMBÉM ACOMPANHA (02/12/2026). A Milla, com o print do Luis Gustavo (ORC-0033):
+   "Esse orçamento foi alterado, mas não alterou na ficha. Como fazer isso e registrar novo pagamento da diferença?"
+   Era assim: depois do Fechou, só dia, horário e textos iam para as reservas. Ela mudou os valores e pôs um
+   transfer a mais: o orçamento foi a USD 8.330 e as reservas ficaram em USD 5.860,07.
+   Agora:
+   - mudou valor, pessoas, desconto, VAT ou o total informado do orçamento fechado → cada reserva acompanha, com
+     a mesma conta do Fechou (desconto e VAT repartidos na proporção de cada serviço);
+   - serviço novo (com dia) ou serviço que saiu: o orçamento e o cartão do pedido avisam, e "acertar as reservas"
+     cria a reserva do novo e cancela a do que saiu;
+   - o que já foi pago continua registrado; o que falta é a diferença, e "registrar pagamento" já vem com ela.
+   Só mexe nas reservas que o Fechou criou (as do site guardam o preço delas) e nunca nas canceladas.
+   ===================================================== */
+const oyK = (o) => { const soma = (o && o.itens || []).reduce((t, i) => t + (+i.valor || 0), 0); return soma > 0 ? Orc.total(o) / soma : 1; };
+/* todas as reservas do orçamento, inclusive as canceladas (serviço cancelado não volta sozinho) */
+const oyTodasDoOrc = (o) => { const ids = new Set((o && o.bookingIds) || []); return (DB.bookings || []).filter(b => b && (ids.has(b.id) || (o && b.orcamentoId === o.id))); };
+/* cada serviço com a sua reserva: pela marca do Fechou; nas antigas (ou com a marca de um serviço que não existe
+   mais), pelo título e, por fim, pelo mesmo passeio no mesmo dia */
+function oyPares(o) {
+  const bs = oyTodasDoOrc(o), itIds = new Set((o.itens || []).map(i => i.id)), usado = new Set(), pares = new Map();
+  const livre = (b) => !usado.has(b.id) && !(b.orcItemId && itIds.has(b.orcItemId));
+  for (const i of o.itens || []) { const b = bs.find(x => x.orcItemId === i.id && !usado.has(x.id)); if (b) { pares.set(i.id, b); usado.add(b.id); } }
+  for (const i of o.itens || []) {
+    if (pares.has(i.id)) continue;
+    let l = bs.filter(b => livre(b) && b.orcTitulo && b.orcTitulo === i.desc);
+    if (l.length > 1) l = l.filter(b => b.date === i.data);
+    let b = l.length === 1 ? l[0] : null;
+    if (!b && i.tourId && i.data) b = bs.find(x => livre(x) && x.tourId === i.tourId && x.date === i.data) || null;
+    if (b) { pares.set(i.id, b); usado.add(b.id); }
+  }
+  return { bs, pares, usado };
+}
+/* o serviço que o Fechou transformaria em reserva (com dia: sem dia não dá para pôr na agenda) */
+const oyViraReserva = (i) => !i.sugestao && !!i.data && !!String(i.desc || '').trim() && (+i.valor > 0 || !!(i.tourId && Tours.get(i.tourId)));
+/* o que não bate entre o orçamento fechado e as reservas dele. O valor de cada reserva é o do serviço com o desconto
+   e o VAT repartidos (a conta do Fechou); quando as reservas cobrem o orçamento inteiro, os centavos do arredondamento
+   vão para a maior, e a soma fecha com o total (USD 8.330,00, não 8.330,02). Diferença só de centavos (o Fechou
+   antigo não repartia os centavos) não é mudança: não acende aviso. */
+const OY_TOL = 0.10;
+function oyConfere(o) {
+  const r = { valores: [], pessoas: [], novos: [], saiu: [], k: 1, total: 0, reservas: 0, falta: 0, alvos: new Map(), alvoNovo: new Map(), ligadas: [] };
+  if (!o || o.status !== 'fechado') return r;
+  const { bs, pares, usado } = oyPares(o), k = oyK(o), doFechou = bs.filter(b => b.origin === 'orcamento');
+  r.k = k; r.total = Orc.total(o);
+  /* serviço novo só quando o Fechou criou reservas e nenhuma sumiu do aparelho (senão não dá para saber qual é qual) */
+  const daParaCriar = doFechou.length > 0 && (o.bookingIds || []).every(id => Bookings.get(id));
+  let cobre = true;
+  for (const i of o.itens || []) {
+    const b = pares.get(i.id);
+    if (b) {
+      if (b.origin !== 'orcamento' || b.status === 'cancelled') { if (+i.valor > 0) cobre = false; continue; }
+      r.ligadas.push({ i, b }); r.alvos.set(b.id, oyCent((+i.valor || 0) * k));
+      if (+i.pax > 0 && +i.pax !== +b.pax) r.pessoas.push({ i, b, de: +b.pax || 0, para: +i.pax });
+      continue;
+    }
+    if (daParaCriar && oyViraReserva(i) && !(typeof orcReservaDoItem === 'function' && orcReservaDoItem(o, i))) { r.novos.push(i); r.alvoNovo.set(i.id, oyCent((+i.valor || 0) * k)); }
+    else if (+i.valor > 0) cobre = false;
+  }
+  /* os centavos do arredondamento: para o maior valor */
+  if (cobre) {
+    const todos = [...r.alvos.entries()].map(([id, v]) => ({ m: r.alvos, id, v })).concat([...r.alvoNovo.entries()].map(([id, v]) => ({ m: r.alvoNovo, id, v })));
+    const resto = oyCent(r.total - todos.reduce((t, x) => t + x.v, 0));
+    if (todos.length && resto && Math.abs(resto) <= todos.length * 0.005 + 0.001) { const g = todos.reduce((a, x) => x.v > a.v ? x : a); g.m.set(g.id, oyCent(g.v + resto)); }
+  }
+  for (const { i, b } of r.ligadas) { const para = r.alvos.get(b.id); if (Math.abs(para - (+b.total || 0)) > OY_TOL) r.valores.push({ i, b, de: +b.total || 0, para }); }
+  r.saiu = doFechou.filter(b => b.status !== 'cancelled' && !usado.has(b.id));
+  const ativas = bs.filter(b => b.status !== 'cancelled');
+  r.reservas = oyCent(ativas.reduce((t, b) => t + (+b.total || 0), 0));
+  /* quanto vai faltar pagar depois de acertar (o pago continua; o que saiu não conta) */
+  r.falta = oyCent(ativas.filter(b => !r.saiu.includes(b)).reduce((t, b) => t + Math.max(0, (r.alvos.has(b.id) ? r.alvos.get(b.id) : +b.total || 0) - Bookings.paid(b)), 0)
+    + [...r.alvoNovo.values()].reduce((t, v) => t + v, 0));
+  return r;
+}
+const oyTemAcerto = (o) => { const c = oyConfere(o); return c.valores.length + c.pessoas.length + c.novos.length + c.saiu.length > 0; };
+/* a reserva de um serviço novo, igual à que o Fechou faria */
+function oyCriaReserva(o, i, valor) {
+  try { oyLigaCliente(o); } catch (e) {}
+  const avulso = !(i.tourId && Tours.get(i.tourId));
+  const b = Bookings.criarManual({
+    tourId: avulso ? tourAvulso(RE_TRANSFER.test(i.desc) ? 'transfer' : 'servico') : i.tourId, date: i.data, time: i.hora || '09:00',
+    name: o.cliente.nome || 'Cliente', whats: o.cliente.whats, email: o.cliente.email, pax: i.pax, total: valor, recebido: 0, veioPor: o.veioPor || '',
+  });
+  b.origin = 'orcamento'; b.orcamentoId = o.id; b.moeda = OY_MOEDA;
+  if (avulso) b.servicoTxt = String(i.desc).trim();
+  Object.assign(b, { indicou: o.indicou || '', parceiroTxt: o.parceiroTxt || '', arquivo: Orc.nomeArquivo(o), links: [...(o.links || [])] });
+  if (i.cidade) b.destino = i.cidade;
+  b.policy = 'sinal'; b.sinal = Orc.sinalDoItem(o, i);
+  if (i.obs && !OY_OBS_INTERNA.test(i.obs)) b.obsOp = i.obs;
+  if (i.voo) b.voo = i.voo;
+  if (+i.custo > 0) b.custo = +i.custo;
+  Object.assign(b, { orcTitulo: i.desc || '', orcTexto: i.texto || '', orcIncluso: i.incluso || '', orcNaoIncluso: i.naoIncluso || '', orcFoto: i.foto || '', orcObs: OY_OBS_INTERNA.test(i.obs || '') ? '' : (i.obs || '') });
+  const par = oyParceiroDe(o); if (par && !b.parceiroId) b.parceiroId = par.id;
+  if (i.horaFim) b.horaFim = i.horaFim;
+  b.orcItemId = i.id; if (!i.hora) b.semHora = true;
+  oySincroniza = true; try { _opSaveBooking(b); } finally { oySincroniza = false; }
+  o.bookingIds = [...new Set([...(o.bookingIds || []), b.id])];
+  return b;
+}
+/* acerta as reservas pelo orçamento. tudo=false (o automático, enquanto ela edita): só valor e pessoas;
+   serviço novo e serviço que saiu esperam o toque dela em "acertar as reservas" */
+function oyAcerta(o, { tudo = true } = {}) {
+  const c = oyConfere(o), r = { mudou: 0, criou: 0, cancelou: 0, falta: 0 };
+  if (!o || o.status !== 'fechado') return r;
+  const salvar = new Set();
+  for (const { i, b } of c.ligadas) { const para = c.alvos.get(b.id); if (Math.abs(para - (+b.total || 0)) > 0.005) { b.total = para; b.orcItemId = i.id; salvar.add(b); } }
+  for (const x of c.pessoas) { x.b.pax = x.para; x.b.orcItemId = x.i.id; salvar.add(x.b); }
+  oySincroniza = true;
+  try { for (const b of salvar) _opSaveBooking(b); } finally { oySincroniza = false; }
+  r.mudou = salvar.size;
+  if (tudo) {
+    for (const i of c.novos) { oyCriaReserva(o, i, c.alvoNovo.get(i.id)); r.criou++; }
+    for (const b of c.saiu) { Bookings.cancel(b.id); r.cancelou++; }
+    if (r.criou) _opSave();
+  }
+  try { if ((r.criou || r.cancelou || r.mudou) && typeof Tarefas !== 'undefined' && Tarefas.sincroniza) Tarefas.sincroniza(); } catch (e) {}
+  r.falta = oyCent(oyTodasDoOrc(o).filter(b => b.status !== 'cancelled').reduce((t, b) => t + Math.max(0, Bookings.due(b)), 0));
+  return r;
+}
+/* enquanto ela edita o orçamento fechado: mudou dinheiro ou pessoas → as reservas acompanham na hora */
+const oyDinheiro = (o) => JSON.stringify([Orc.total(o), (o.itens || []).map(i => [i.id, +i.valor || 0, +i.pax || 0])]);
+function oyValorAcompanha(o, antes) {
+  if (!o || o.status !== 'fechado' || antes == null || oyDinheiro(o) === antes) return;
+  const r = oyAcerta(o, { tudo: false });
+  if (r.mudou) toast(`As reservas acompanharam o valor: total ${oyM(Orc.total(o), OY_MOEDA)}${r.falta > 0 ? ' · falta pagar ' + oyM(r.falta, OY_MOEDA) : ''}`);
+}
+if (typeof oyLe === 'function') {
+  const _oyLeV = oyLe;
+  oyLe = function (o) {
+    const antes = o && o.status === 'fechado' ? oyDinheiro(o) : null;
+    const r = _oyLeV.apply(this, arguments);
+    try { oyValorAcompanha(o, antes); } catch (e) {}
+    return r;
+  };
+}
+{
+  const _orcSalvaV = Orc.salva;
+  Orc.salva = function (o) {
+    const x = o && Orc.get(o.id), antes = x && x !== o && x.status === 'fechado' ? oyDinheiro(x) : null;
+    const r = _orcSalvaV.apply(this, arguments);
+    try { if (r && antes) oyValorAcompanha(r, antes); } catch (e) {}
+    return r;
+  };
+}
+/* o aviso no orçamento fechado (e o "falta pagar" depois de acertar) */
+function oyAcertoHtml(o) {
+  if (!o || o.status !== 'fechado') return '';
+  const c = oyConfere(o), m = OY_MOEDA, nomeI = (i) => String(i.desc || '').split(/\s[|·]\s/)[0];
+  const linhas = [
+    ...c.valores.map(x => `${opCurta(x.i.data || x.b.date)} ${nomeI(x.i)}: ${oyM(x.de, m)} → ${oyM(x.para, m)}`),
+    ...c.pessoas.filter(x => !c.valores.some(v => v.b === x.b)).map(x => `${opCurta(x.i.data || x.b.date)} ${nomeI(x.i)}: ${x.de} → ${x.para} pessoas`),
+    ...c.novos.map(i => `${opCurta(i.data)} ${nomeI(i)}: serviço novo, vira reserva (${oyM(c.alvoNovo.get(i.id), m)})`),
+    ...c.saiu.map(b => `${opCurta(b.date)} ${nomeDoServico(b)}: saiu do orçamento, a reserva é cancelada`)];
+  if (!linhas.length) {
+    const falta = oyCent(oyTodasDoOrc(o).filter(b => b.status !== 'cancelled').reduce((t, b) => t + Math.max(0, Bookings.due(b)), 0));
+    return falta > 0 ? `<div class="oy-acerto pago"><span>Falta pagar <b>${esc(oyM(falta, m))}</b> desta viagem.</span><button type="button" class="mini strong" data-oypag="${esc(o.id)}">registrar pagamento</button></div>` : '';
+  }
+  return `<div class="oy-acerto" role="status"><b>O orçamento mudou depois do Fechou</b>
+    <span>As reservas somam ${esc(oyM(c.reservas, m))} e o orçamento está em ${esc(oyM(c.total, m))}.</span>
+    <ul>${linhas.slice(0, 6).map(l => `<li>${esc(l)}</li>`).join('')}${linhas.length > 6 ? `<li>e mais ${linhas.length - 6}</li>` : ''}</ul>
+    <button type="button" class="cta sm" data-oyacerta="${esc(o.id)}">Acertar as reservas pelo orçamento</button>
+    <small>O que já foi pago continua registrado. Depois, "registrar pagamento" já vem com a diferença${c.falta > 0 ? ` (${esc(oyM(c.falta, m))})` : ''}.</small></div>`;
+}
+/* os botões (no orçamento e no cartão do pedido em Vendas), pelo clique na página */
+if (typeof document !== 'undefined') document.addEventListener('click', (e) => {
+  const ac = e.target && e.target.closest && e.target.closest('[data-oyacerta]');
+  if (ac) {
+    e.preventDefault();
+    const o = Orc.get(ac.dataset.oyacerta); if (!o) return;
+    const c = oyConfere(o), m = OY_MOEDA;
+    const itens = [c.valores.length ? `• ${c.valores.length} ${c.valores.length === 1 ? 'valor muda' : 'valores mudam'}` : '', c.pessoas.length ? `• ${c.pessoas.length === 1 ? '1 reserva muda' : c.pessoas.length + ' reservas mudam'} o número de pessoas` : '',
+      ...c.novos.map(i => `• vira reserva: ${opCurta(i.data)} ${i.desc}`), ...c.saiu.map(b => `• é cancelada: ${opCurta(b.date)} ${nomeDoServico(b)}`)].filter(Boolean);
+    if (!itens.length) { toast('As reservas já batem com o orçamento'); if (typeof route === 'function') route(); return; }
+    if (!confirm(`Acertar as reservas de ${o.cliente.nome || 'cliente'} pelo orçamento ${o.num}?\n\n${itens.join('\n')}\n\nO orçamento: ${oyM(c.total, m)}. O que já foi pago continua registrado.${c.falta > 0 ? `\nFalta pagar depois: ${oyM(c.falta, m)}.` : ''}`)) return;
+    const r = oyAcerta(o, { tudo: true });
+    toast(`Reservas acertadas: total ${oyM(Orc.total(o), m)}${r.falta > 0 ? ' · falta pagar ' + oyM(r.falta, m) : ''}`);
+    if (typeof route === 'function') route();
+    return;
+  }
+  const pg = e.target && e.target.closest && e.target.closest('[data-oypag]');
+  if (pg) {
+    e.preventDefault();
+    const o = Orc.get(pg.dataset.oypag); if (!o) return;
+    const dev = oyTodasDoOrc(o).filter(b => b.status !== 'cancelled' && Bookings.due(b) > 0).sort((a, b) => ((a.date || '') + (a.time || '')).localeCompare((b.date || '') + (b.time || '')));
+    if (!dev.length) return toast('Esta viagem já está paga ✓');
+    if (typeof ATALHO !== 'undefined' && ATALHO.pagto) ATALHO.pagto(dev[0]);
+  }
+});
 /* conserto de uma vez: reserva com hora posta mas ainda marcada "sem horário" (o Sonara da Juliana às 16:00
    saía SEM horário no roteiro). Roda quando a dona abre o painel; só mexe nessas. */
 let oyConsertouSemHora = false;

@@ -17,6 +17,18 @@ const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '
    não é arquivo — não pesa nada e não precisa carregar.
    O navegador bloqueia som antes de a pessoa tocar na tela; quando isso
    acontecer a gente simplesmente não toca, em vez de insistir. */
+/* PARCELAS NO CARTÃO (01/12/2026, a Yalla: "eu mudei pra 18x semana passada mas ainda não reflete no orçamento"): o
+   número sai do que ela escreveu em Ajustes → Termos e condições ("Parcelamento em até 18x no cartão"); vale para a
+   proposta, para a mensagem que vai com ela e para o site. Sem número lá (ou termos MODELO), 12, o de antes. */
+function parcelasCartao() {
+  const st = (typeof DB !== 'undefined' && DB && DB.settings) || {}, t = st.termos || {};
+  for (const x of [t.pt, t.en, t.es, st.propCondicoes]) {
+    const txt = String(x || ''); if (!txt.trim() || /^\s*MODELO/.test(txt)) continue;
+    const m = txt.match(/at[ée]\s*(\d{1,2})\s*x/i) || txt.match(/up\s+to\s+(\d{1,2})\s*(?:x\b|card|instal)/i) || txt.match(/hasta\s+(\d{1,2})\s*(?:x\b|cuotas)/i);
+    if (m && +m[1] >= 2 && +m[1] <= 48) return +m[1];
+  }
+  return 12;
+}
 function assinaturaSonora() {
   if (localStorage.getItem('yalla_som') === 'off') return;
   const AC = window.AudioContext || window.webkitAudioContext;
@@ -515,7 +527,7 @@ function viewHub() {
     [YL.fala, L3('Atendimento em português', 'Service in Portuguese', 'Atención en portugués'), L3('do primeiro contato à volta', 'from first contact to your return', 'del primer contacto al regreso')],
     [YL.selo, L3('Guias e parceiros licenciados', 'Licensed guides and partners', 'Guías y socios con licencia'), L3('nos Emirados', 'in the Emirates', 'en los Emiratos')],
     [YL.roteiro, L3('Experiências personalizadas', 'Tailor-made experiences', 'Experiencias a medida'), L3('no seu tempo e ritmo', 'at your own pace', 'a tu tiempo y ritmo')],
-    [YL.cartao, L3('Pagamento em até 12x no cartão', 'Up to 12 card instalments', 'Hasta 12 cuotas con tarjeta'), L3('condições em cada oferta', 'terms shown with each offer', 'condiciones en cada oferta')],
+    [YL.cartao, L3(`Pagamento em até ${parcelasCartao()}x no cartão`, `Up to ${parcelasCartao()} card instalments`, `Hasta ${parcelasCartao()} cuotas con tarjeta`), L3('condições em cada oferta', 'terms shown with each offer', 'condiciones en cada oferta')],
   ];
   const APOIO = [
     [YL.carro, L3('Transfers', 'Transfers', 'Traslados'), L3('Aeroporto e deslocamentos entre cidades, com motorista.', 'Airport and intercity transfers, with a driver.', 'Aeropuerto y traslados entre ciudades, con chofer.'),

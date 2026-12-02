@@ -179,7 +179,7 @@ function opFormDetalhes(b) {
         <option value="ingrid" ${b.restoPara === 'ingrid' ? 'selected' : ''}>a você (você acerta com quem faz)</option></select></label>
     </div>
     ${Pontos.doPasseio(b.tourId).length ? `<label class="fld">Ponto de encontro (sai no voucher)<select id="dtpt-${esc(b.id)}">${Pontos.doPasseio(b.tourId).map(p => `<option value="${esc(p.id)}" ${(pontoDoServico(b) || {}).id === p.id ? 'selected' : ''}>${esc(p.nome)}</option>`).join('')}</select></label>` : ''}
-    <label class="fld">Observação da operação<textarea id="dtn-${esc(b.id)}" rows="2">${esc(b.obsOp || '')}</textarea></label>
+    <label class="fld">Observação <small class="why">sai também no kit da viagem do cliente</small><textarea id="dtn-${esc(b.id)}" rows="2">${esc(b.obsOp || '')}</textarea></label>
     <button class="cta sm" data-dtok="${esc(b.id)}">Salvar</button>
     ${opPartHtml(b)}
     ${opLinksHtml(b)}
@@ -1496,10 +1496,13 @@ function admConsulta(arg, modo) {
   const icT = (d) => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`;
   const ICO = { repescar: icT('<path d="M20 11a8 8 0 0 0-14.5-4.5L4 8M4 4v4h4M4 13a8 8 0 0 0 14.5 4.5L20 16M20 20v-4h-4"/>'), montar: icT('<path d="M4 20h4L19 9l-4-4L4 16v4Z"/><path d="M13.5 6.5l4 4"/>'),
     sinal: icT('<circle cx="12" cy="12" r="8.5"/><path d="M14.5 9.5c-.5-1-1.5-1.5-2.5-1.5-1.4 0-2.5.8-2.5 2s1.1 1.7 2.5 2 2.5.8 2.5 2-1.1 2-2.5 2c-1 0-2-.5-2.5-1.5M12 6.5V8M12 16v1.5"/>'), avaliar: icT('<path d="M12 3.5l2.6 5.3 5.9.9-4.3 4.1 1 5.8L12 16.9l-5.2 2.7 1-5.8L3.5 9.7l5.9-.9L12 3.5Z"/>') };
+  /* apagar direto do "Precisa de você" (01/12/2026, a Milla: "coloca opção de apagar, please?"): só o orçamento ainda
+     sem reserva (o mesmo apagar dos cartões, com a pergunta antes — data-orcrm). Reserva não se apaga daqui. */
+  const agoraApaga = (a) => a.o ? `<button class="mini ghost danger" data-orcrm="${esc(a.o.id)}" aria-label="Apagar o orçamento ${esc(a.o.num || '')}${a.o.cliente && a.o.cliente.nome ? ' de ' + esc(a.o.cliente.nome) : ''}">apagar</button>` : '';
   const agoraAcao = (a) => {
     if (a.tipo === 'montar' && typeof oyJaReservadas === 'function' && oyJaReservadas(a.o).length) { const jb = oyJaReservadas(a.o)[0]; return `${Bookings.due(jb) > 0 ? `<button class="mini strong" data-jpag="${esc(jb.id)}">registrar pagamento</button>` : ''}<a class="mini" href="#/adm/voucher/${esc(jb.id)}">voucher</a>`; }
-    if (a.tipo === 'montar') return `<a class="mini strong" href="#/adm/consulta/${esc(a.o.id)}">montar e mandar</a>`;
-    if (a.tipo === 'repescar') return a.o.cliente.whats ? `<a class="mini strong" target="_blank" rel="noopener" data-repesca="${esc(a.o.id)}" href="${waLink(`Oi ${opPrimeiro(a.o.cliente.nome)}! Tudo bem? Conseguiu ver o orçamento que te mandei (${a.o.num})? Se quiser, ajusto alguma coisa. ${guiaNome()}`, opNum(a.o.cliente.whats))}">💬 repescar</a>` : `<a class="mini" href="#/adm/consulta/${esc(a.o.id)}">abrir</a>`;
+    if (a.tipo === 'montar') return `<a class="mini strong" href="#/adm/consulta/${esc(a.o.id)}">montar e mandar</a>${agoraApaga(a)}`;
+    if (a.tipo === 'repescar') return (a.o.cliente.whats ? `<a class="mini strong" target="_blank" rel="noopener" data-repesca="${esc(a.o.id)}" href="${waLink(`Oi ${opPrimeiro(a.o.cliente.nome)}! Tudo bem? Conseguiu ver o orçamento que te mandei (${a.o.num})? Se quiser, ajusto alguma coisa. ${guiaNome()}`, opNum(a.o.cliente.whats))}">💬 repescar</a>` : `<a class="mini" href="#/adm/consulta/${esc(a.o.id)}">abrir</a>`) + agoraApaga(a);
     if (a.tipo === 'sinal') return `<a class="mini" href="#/adm/clients/${encodeURIComponent('c:' + (a.r.b.clienteId || ''))}">ficha</a>${a.r.whats ? `<a class="mini strong" target="_blank" rel="noopener" href="${waLink(`Oi ${opPrimeiro(a.r.nome)}! Para garantir a sua reserva (${nomeDoServico(a.r.b)}, ${opCurta(a.r.dataServ)}), falta só o sinal. Te mando os dados para pagamento? ${guiaNome()}`, opNum(a.r.whats))}">💬 cobrar sinal</a>` : ''}`;
     return a.r.whats ? `<a class="mini strong" target="_blank" rel="noopener" data-avalia="${esc(a.ids.join(','))}" href="${waLink(msgAvaliacao(a.r.b), opNum(a.r.whats))}">pedir avaliação</a>` : `<button class="mini" data-final="${esc(a.ids.join(','))}">já pedi</button>`;
   };
@@ -1542,7 +1545,10 @@ function admConsulta(arg, modo) {
     const ficha = `<a class="mini" href="#/adm/clients/${encodeURIComponent('c:' + (b.clienteId || ''))}">ficha</a>`
       + (oDo ? `<a class="mini" href="#/adm/consulta/${esc(oDo.id)}" title="Abrir e editar o orçamento ${esc(oDo.num)}">orçamento</a>` : '');
     const devendo = p.linhas.map(x => x.tipo === 'reserva' ? x.b : null).find(x => x && x.status !== 'cancelled' && Bookings.due(x) > 0);
-    if (r.etapa === 'confirmado') return `${devendo ? `<button class="mini strong" data-jpag="${esc(devendo.id)}">registrar pagamento</button>` : ''}${ficha}<a class="mini" href="#/adm/voucher/${esc(b.id)}">voucher</a>`;
+    /* o orçamento mudou depois do Fechou (02/12/2026, a Milla com o Luis Gustavo): o aviso fica onde ela olha */
+    const acerta = oDo && typeof oyTemAcerto === 'function' && oyTemAcerto(oDo)
+      ? `<button class="mini strong" data-oyacerta="${esc(oDo.id)}" title="O orçamento ${esc(oDo.num)} mudou depois do Fechou: as reservas ainda têm os valores antigos">acertar com o orçamento</button>` : '';
+    if (r.etapa === 'confirmado') return `${acerta}${devendo ? `<button class="mini strong" data-jpag="${esc(devendo.id)}">registrar pagamento</button>` : ''}${ficha}<a class="mini" href="#/adm/voucher/${esc(b.id)}">voucher</a>`;
     if (r.etapa === 'avaliar') return `${ficha}${b.whats ? `<a class="mini strong" target="_blank" rel="noopener" data-avalia="${esc(p.linhas.map(x => x.id).join(','))}" href="${waLink(msgAvaliacao(b), opNum(b.whats))}">pedir avaliação</a>` : ''}
       <button class="mini ghost" data-final="${esc(p.linhas.map(x => x.id).join(','))}">finalizado</button>`;
     return ficha;

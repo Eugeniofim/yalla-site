@@ -180,6 +180,9 @@ function kitServico(b, hotel) {
   const moeda = b.moeda || x.moeda || ''; if (moeda) s.moeda = moeda;
   kitPagamento(b, x, s);
   const lk = kitLinks(b); if (lk.length) s.links = lk;
+  /* a observação do serviço (01/12/2026, a Yalla: "observações adicionadas à ficha não estão refletindo no kit viagem"):
+     o que ela escreve em Observação na reserva ("até 8 horas de tour", "inclui fura-fila") vai para o cliente */
+  const obs = String(b.obsOp || '').trim(); if (obs && !(typeof OY_OBS_INTERNA !== 'undefined' && OY_OBS_INTERNA.test(obs))) s.obs = obs.slice(0, 1500);   /* lembrete do app para ela ("Sem preço na tabela…") não vai para o cliente */
   if (trf) { for (const k of ['voo', 'origem', 'destino', 'veiculo']) if (String(b[k] || '').trim()) s[k] = String(b[k]).trim(); }
   if (pt) { const m = typeof linkMapa === 'function' ? linkMapa(pt) : ''; if (m) s.mapa = m; if (String(pt.instrucoes || '').trim()) s.encontroObs = String(pt.instrucoes).trim(); }
   else if (trf && voucherTipoTransfer(b) === 'partida' && s.origem && !KIT_NAO_HOTEL.test(s.origem)) s.mapa = mapLink(s.origem);
@@ -424,6 +427,7 @@ function kitDocHtml(d) {
           <div class="kt-lg"><small>${trf ? 'Onde encontrar o motorista' : 'Ponto de encontro'}</small><b>${esc(s.encontro || 'Confirmamos pelo WhatsApp')}</b>${s.encontroObs ? `<span>${esc(s.encontroObs)}</span>` : ''}${s.hotel ? `<span>Hospedagem: ${esc(s.hotel)}</span>` : ''}
             ${mapa ? `<a class="kt-lk" href="${esc(mapa)}" target="_blank" rel="noopener">${ic.mapa}Abrir no mapa</a>` : ''}</div>
         </div>
+        ${s.obs ? `<div class="kt-bl kt-obs"><h3>Observações</h3>${kitFmt(s.obs)}</div>` : ''}
         ${lista(s.paradas).length ? `<div class="kt-bl"><h3>O programa</h3><ol class="kt-par">${s.paradas.map(p => `<li><b>${esc(p.n)}</b>${p.d ? `<span>${esc(p.d)}</span>` : ''}</li>`).join('')}</ol></div>` : ''}
         ${lista(s.inclui).length || lista(s.naoInclui).length ? `<div class="kt-duas kt-bl">${lista(s.inclui).length ? `<div><h3>Incluso</h3><ul class="kt-ok">${s.inclui.map(x => `<li>${esc(x)}</li>`).join('')}</ul></div>` : ''}${lista(s.naoInclui).length ? `<div><h3>Não incluso</h3><ul class="kt-no">${s.naoInclui.map(x => `<li>${esc(x)}</li>`).join('')}</ul></div>` : ''}</div>` : ''}
         ${lista(s.levar).length ? `<div class="kt-bl"><h3>Para o dia</h3><ul class="kt-levar">${s.levar.map(x => `<li>${esc(x)}</li>`).join('')}</ul></div>` : ''}
