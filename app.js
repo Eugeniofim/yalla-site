@@ -1965,7 +1965,22 @@ function renderBook() {
           <li>${L3(`Pedido recebido: a ${guiaNegocio().split(' ')[0]} confere a disponibilidade da data.`, `Request received: ${guiaNegocio().split(' ')[0]} checks availability for the date.`, `Pedido recibido: ${guiaNegocio().split(' ')[0]} confirma la disponibilidad de la fecha.`)}</li>
           <li>${L3('Reserva confirmada: só quando houver confirmação efetiva.', 'Booking confirmed: only once it is actually confirmed.', 'Reserva confirmada: solo cuando haya confirmación efectiva.')}</li>
           <li>${L3('Voucher enviado: com tudo o que você precisa para o dia.', 'Voucher sent: with everything you need for the day.', 'Voucher enviado: con todo lo que necesitas para el día.')}</li>
-        </ol>`;
+        </ol>
+        <div class="ncesta">
+          <label class="fld">${L3('Quer juntar com outros serviços? O dia que você quer', 'Combine with other services? The day you want', '¿Juntar con otros servicios? El día que quieres')}<input type="date" id="ncData" min="${addDays(today, 1)}"></label>
+          <button class="cta soft sm wide" id="ncCesta">＋ ${L3('Juntar com outros serviços num pedido só', 'Add to one request with other services', 'Juntar con otros servicios en un solo pedido')}</button>
+          <small class="why">${L3(`A ${guiaNegocio().split(' ')[0]} confere a data e responde com o orçamento de tudo.`, `${guiaNegocio().split(' ')[0]} checks the date and replies with a quote for everything.`, `${guiaNegocio().split(' ')[0]} confirma la fecha y responde con el presupuesto de todo.`)}</small>
+        </div>`;
+      /* "MONTAR O PRÓPRIO ROTEIRO" (03/12/2026, a Milla: "ao enviar só aparece 1 dos serviços escolhidos"): o passeio
+         sob consulta (ou sem data aberta) não tinha o "Juntar" — só o WhatsApp —, e o cliente achava que tinha posto
+         no pedido. Agora entra com o dia que ele quer, sem valor (a Milla cota). */
+      $('#ncCesta').onclick = () => {
+        const dia = $('#ncData').value;
+        if (!dia) { toast(L3('Escolha o dia que você quer.', 'Pick the day you want.', 'Elige el día que quieres.')); $('#ncData').focus(); return; }
+        cestaAdd({ tourId: x.id, nome: x.name[LANG] || x.name.pt, data: dia, hora: '', pax: S.pax, opcao: S.opcao || 0, valor: 0 });
+        toast(L3('Acrescentado ao seu pedido', 'Added to your request', 'Agregado a tu pedido'));
+        go('/tours');
+      };
       return;
     }
     book.innerHTML = `

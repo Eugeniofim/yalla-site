@@ -83,6 +83,14 @@ function opEncontroGuia(b, x) {
 const opDuracao = (b, x) => { const d = String(noIdioma(x && x.duration) || '').trim(); return /\d/.test(d) ? d : b.horaFim ? 'até ' + b.horaFim : ''; };
 /* A mensagem para quem vai fazer o servico — "manda um WhatsApp aqui
    dentro mesmo pro motorista". Tudo que a guia precisa saber, sem ligar. */
+/* A MENSAGEM DO GUIA É MONTADA NA HORA DO TOQUE (03/12/2026, a Milla: "depois que atualiza algo na reserva (como
+   hotel), não aparece atualizado na mensagem de escala de guia"): o link guardava o texto de quando a tela foi
+   desenhada. Agora, no toque, o texto é refeito com o que está gravado naquele momento (hotel, encontro, hora). */
+if (typeof document !== 'undefined') document.addEventListener('click', (e) => {
+  const a = e.target && e.target.closest && e.target.closest('a[data-msgprest]'); if (!a) return;
+  const b = Bookings.get(a.dataset.msgprest); const pres = b && b.prestadorId ? Equipe.get(b.prestadorId) : null;
+  if (b && pres && pres.whats) a.href = waLink(opMsgPrestador(b), opNum(pres.whats));
+}, true);
 function opMsgPrestador(b) {
   const nd = Op.noDia(b), x = Tours.get(b.tourId), dur = opDuracao(b, x), enc = opEncontroGuia(b, x);
   const linhas = [
@@ -124,7 +132,7 @@ function opCardServico(b, o) {
 
   const presLinha = pres
     ? `<span>👤 ${papel === 'motorista' ? 'Motorista' : 'Guia'}: <b>${esc(pres.nome)}</b>
-        ${pres.whats ? `<a class="mini wa-mini" target="_blank" rel="noopener" href="${waLink(opMsgPrestador(b), opNum(pres.whats))}">💬 mandar o serviço</a>` : ''}
+        ${pres.whats ? `<a class="mini wa-mini" target="_blank" rel="noopener" data-msgprest="${esc(b.id)}" href="${waLink(opMsgPrestador(b), opNum(pres.whats))}">💬 mandar o serviço</a>` : ''}
         <a class="mini" href="#/adm/servico/${esc(b.id)}" title="a ordem de serviço completa, para imprimir ou salvar em PDF">📄 PDF</a></span>`
     : (b.status !== 'cancelled' ? `<span class="svc-alerta">⚠ Sem ${papel} — <a href="#/adm/guias/servico:${esc(b.id)}">achar ${papel === 'motorista' ? 'motorista' : 'guia'}</a></span>` : '');
   const part = participantesDe(b);
@@ -634,7 +642,7 @@ function admGuias(arg) {
       <label class="fld">Para qual serviço (opcional)<select id="gqServ"><option value="">— só perguntar a disponibilidade —</option>
         ${doDia.map(b => `<option value="${esc(b.id)}" ${S.servico === b.id ? 'selected' : ''}>${esc(b.time)} · ${esc(opNomeServ(b))} · ${esc(b.name)} (${b.pax}p)${b.prestadorId ? ' — com ' + esc(opPrimeiro((Equipe.get(b.prestadorId) || {}).nome)) : ' — sem ' + opPapel(b)}</option>`).join('')}</select></label>
       ${serv && serv.prestadorId ? `<div class="alert">✓ ${esc(opNomeServ(serv))} já está com <b>${esc((Equipe.get(serv.prestadorId) || {}).nome || '')}</b>
-        <a class="mini cta-ish" target="_blank" rel="noopener" href="${waLink(opMsgPrestador(serv), opNum((Equipe.get(serv.prestadorId) || {}).whats))}">💬 mandar o serviço</a>
+        <a class="mini cta-ish" target="_blank" rel="noopener" data-msgprest="${esc(serv.id)}" href="${waLink(opMsgPrestador(serv), opNum((Equipe.get(serv.prestadorId) || {}).whats))}">💬 mandar o serviço</a>
         <a class="mini" href="#/adm/servico/${esc(serv.id)}">📄 PDF do serviço</a>
         <button class="mini ghost" data-desescala="1">tirar</button></div>` : ''}
 
@@ -1501,6 +1509,10 @@ function admConsulta(arg, modo) {
   /* os pedidos (cartoes): as linhas do mesmo pedido juntas */
   const pedidos = [];
   for (const r of linhas) { let p = pedidos.find(x => x.pedido === r.pedido); if (!p) { p = { pedido: r.pedido, linhas: [], r }; pedidos.push(p); } p.linhas.push(r); }
+  /* venda perdida com as reservas todas canceladas (03/12/2026, a Milla com a Elisangela: "onde apagar?"): o cartão é do
+     ORÇAMENTO (total dele, "reabrir" e "apagar"), não da 1ª reserva cancelada (só tinha ficha e um total de US$ 103,95) */
+  pedidos.forEach(p => { const ro = p.linhas.find(x => x.tipo === 'orcamento');
+    if (ro && p.r.tipo === 'reserva' && p.linhas.every(x => x.tipo !== 'reserva' || x.b.status === 'cancelled')) p.r = ro; });
   /* EM ORDEM DE CHEGADA (13/11/2026, a Milla: "não está por ordem de nome nem de data"): a viagem mais
      próxima primeiro, sem data no fim e, no mesmo dia, pelo nome. Finalizado e perdido: o mais recente primeiro. */
   pedidos.forEach(p => { p.chega = crmChegada(p.linhas); });
@@ -2069,7 +2081,7 @@ function opDocServico(id) {
     </div>
     ${docExtrasReserva(b, 'guia')}
     ${typeof dicasDo === 'function' && dicasDo(b) ? `<div class="vch-bloco"><h4 class="vch-h">DICAS PARA O DIA</h4><p>${esc(dicasDo(b))}</p></div>` : ''}`;
-  opDoc('Ordem de serviço', corpo, pres && pres.whats ? `<a class="mini cta-ish" target="_blank" rel="noopener" href="${waLink(opMsgPrestador(b), opNum(pres.whats))}">💬 mandar ao ${opPapel(b) === 'motorista' ? 'motorista' : 'guia'}</a>` : '');
+  opDoc('Ordem de serviço', corpo, pres && pres.whats ? `<a class="mini cta-ish" target="_blank" rel="noopener" data-msgprest="${esc(b.id)}" href="${waLink(opMsgPrestador(b), opNum(pres.whats))}">💬 mandar ao ${opPapel(b) === 'motorista' ? 'motorista' : 'guia'}</a>` : '');
 }
 function opDocVoucher(id) {
   const b = Bookings.get(id);

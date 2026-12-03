@@ -953,7 +953,18 @@ const Tarefas = {
   sincroniza(hoje) {
     hoje = hoje || isoToday();
     const fechadas = [];
+    /* AS TAREFAS SAEM SOZINHAS (03/12/2026, a Milla: "as tarefas na agenda precisam sair quando forem atualizadas nos
+       orçamentos e reservas"): a tarefa de um orçamento APAGADO ficava ("Aguardar a resposta de Elizângela sobre o
+       ORC-0124", Jessica ORC-0113…); e o lembrete/o "fechar" de um orçamento que já fechou ou não fechou também.
+       Só com os orçamentos carregados (aparelho novo ainda vazio não apaga nada); sem passo seguinte; nota fica. */
+    const orcsCarregados = (DB.orcamentos || []).length > 0;
     for (const t of Tarefas.all()) {
+      if (!t.feita && t.orcId && t.tipo !== 'nota' && t.fechaQuando !== 'pago' && orcsCarregados) {
+        const o = Orc.get(t.orcId);
+        const fim = !o ? 'o orçamento foi apagado'
+          : ['orcamento', 'fechar'].includes(t.etapa) && (o.status === 'fechado' || o.status === 'perdido') ? (o.status === 'fechado' ? 'o orçamento fechou' : 'o orçamento não fechou') : '';
+        if (fim) { t.feita = true; t.feitaEm = new Date().toISOString(); t.obsFim = fim + ' — concluída sozinha'; fechadas.push(t); continue; }
+      }
       if (t.feita || !t.fechaQuando) continue;
       let motivo = '', resultado = 'respondeu';
       if (t.fechaQuando === 'pago') {
@@ -2002,7 +2013,12 @@ function crmLinhas(hoje) {
     return par && ((tipo === 'vendor') === (par.tipo === 'parceiro')) ? Math.round((+b.total || 0) * (+par.comissao || 0)) / 100 : 0; };
   /* agencia: o nome de quem viaja vai entre parenteses (nota [2] da planilha dela) */
   const entre = (nome, veioPor) => veioPor === 'agencia' && nome && !/^\(.*\)$/.test(nome.trim()) ? '(' + nome.trim() + ')' : nome;
+  /* orçamento apagado (03/12/2026): as reservas dele que já estavam canceladas e sem pagamento saem das Vendas junto
+     (reserva não se apaga; só não fica um cartão "Perdido" sem botão de apagar) */
+  const orcApagado = (b) => b.status === 'cancelled' && b.orcamentoId && !(b.payments || []).length
+    && (DB.orcamentos || []).length && !(DB.orcamentos || []).some(o => o && o.id === b.orcamentoId);
   for (const b of DB.bookings) {
+    if (orcApagado(b)) continue;
     const c = b.clienteId ? Cadastro.get(b.clienteId) : null, par = b.parceiroId ? Parceiros.get(b.parceiroId) : (b.coupon ? Parceiros.all().find(x => x.cupom === String(b.coupon).toUpperCase()) : null);
     const irmas = porPedido[pedidoDe(b)] || [b];
     const pagos = (b.payments || []).filter(p => p.conta !== CONTA_PRESTADOR);

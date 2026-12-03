@@ -657,10 +657,16 @@ const Cal = {
     /* os horários de início do próprio passeio (22/10/2026, a Milla: "colocaria
        só as opções de horário de iniciar o tour"): todo dia, a partir de amanhã,
        sem regra de saída. Sob consulta não entra; regra de saída, se houver, manda. */
-    const tour = Tours.get(tourId);
-    if (tour && Array.isArray(tour.horarios) && tour.horarios.length && tour.reserva !== 'consulta' && !Cal.rulesFor(tourId).length) {
+    /* UMA SAÍDA AVULSA NÃO APAGA OS OUTROS DIAS (03/12/2026, a Milla: "no site não tem a opção de datas em todos os
+       serviços"): o Old Dubai tem horários todo dia, mas uma regra de um dia só (20/02/2027) fazia o site oferecer só
+       esse dia — e o Global Village, com a regra de 11/11 vencida, nenhum. Agora a regra manda só no período dela
+       (de–até); fora dele valem os horários do passeio. Regra de temporada inteira continua mandando como antes. */
+    const tour = Tours.get(tourId), regras = Cal.rulesFor(tourId);
+    const naRegra = (d) => regras.some(r => d >= r.from && d <= r.until);
+    if (tour && Array.isArray(tour.horarios) && tour.horarios.length && tour.reserva !== 'consulta') {
       let d = addDays(isoToday(), 1); if (d < fromIso) d = fromIso;
       while (d <= toIso) {
+        if (naRegra(d)) { d = addDays(d, 1); continue; }
         /* cada horário é "09:00" ou {hora, ate, dias}: a janela de busca no hotel
            (08:00–08:45) e os dias da semana em que vale (0 = domingo … 6 = sábado) */
         const wd = new Date(d + 'T12:00:00').getDay();
