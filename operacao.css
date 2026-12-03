@@ -1041,6 +1041,7 @@ p.ag-leg{display:flex;flex-wrap:wrap;gap:6px 18px}
 .oy-acerto .cta{justify-self:start}
 .oy-acerto.pago{background:var(--ok-wash,#E8F5EC);border-color:rgba(31,143,78,.25);display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px}
 .oy-obsc textarea{min-height:44px}
+.fc-auto{font-style:normal;font-weight:600;color:var(--accent);text-transform:none;letter-spacing:0}
 .oy-ja-nota{margin:0 0 12px;padding:10px 12px;border-radius:12px;background:var(--ok-wash,#E8F5EC);color:var(--ink);font-size:14px}
 .oy-dobro{border:1px solid var(--warn);background:var(--warn-wash,#FFF6E5);margin-bottom:14px}
 .oy-dobro h3{color:var(--ink);margin:0 0 4px}

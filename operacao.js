@@ -1111,7 +1111,10 @@ const Lembretes = {
      nao entra — esse a guia recebe). Um por cliente, com o total. */
   devedores(hoje) {
     hoje = hoje || isoToday();
-    const map = new Map();
+    const map = new Map(), troco = new Map();
+    /* o troco (pago a mais num serviço) desconta do que o mesmo cliente deve nos outros (02/12/2026) */
+    for (const b of DB.bookings) { if (b.status === 'cancelled' || Op.restoPara(b) !== 'ingrid') continue;
+      const t = Bookings.paid(b) - (+b.total || 0); if (t > 0.004) { const k = chaveCliente(b); troco.set(k, (troco.get(k) || 0) + t); } }
     for (const b of DB.bookings) {
       if (b.status === 'cancelled') continue;
       const falta = Bookings.due(b); if (falta <= 0 || Op.restoPara(b) !== 'ingrid') continue;
@@ -1121,6 +1124,7 @@ const Lembretes = {
       const pz = Bookings.dueDate(b); if (!r.prazo || pz < r.prazo) r.prazo = pz;
       map.set(k, r);
     }
+    for (const r of map.values()) { r.total = Math.round((r.total - (troco.get(r.chave) || 0)) * 100) / 100; if (r.total <= 0.004) map.delete(r.chave); }
     return [...map.values()].map(r => ({ ...r, atrasado: r.prazo < hoje })).sort((a, b) => a.prazo.localeCompare(b.prazo));
   },
   lista(hoje) {
@@ -1405,7 +1409,10 @@ const Cadastro = {
     const bs = Cadastro.reservas(c).filter(b => b.status !== 'cancelled');
     const dele = bs.filter(b => b.clienteId === c.id);
     const prox = bs.filter(b => b.date >= hoje).sort((a, b) => (a.date + a.time).localeCompare(b.date + b.time))[0] || null;
-    return { reservas: bs.length, gasto: dele.reduce((s, b) => s + Bookings.paid(b), 0), deve: dele.filter(b => Op.restoPara(b) === 'ingrid').reduce((s, b) => s + Bookings.due(b), 0),
+    /* deve = o total menos o pago (02/12/2026: o troco de um serviço desconta do que falta no outro) */
+    const comEla = dele.filter(b => Op.restoPara(b) === 'ingrid');
+    const deve = Math.max(0, Math.round(comEla.reduce((s, b) => s + Bookings.due(b) - Math.max(0, Bookings.paid(b) - (+b.total || 0)), 0) * 100) / 100);
+    return { reservas: bs.length, gasto: dele.reduce((s, b) => s + Bookings.paid(b), 0), deve,
              ultima: bs.map(b => b.date).filter(d => d < hoje).sort().pop() || '', prox, indicou: Cadastro.indicou(c).length, trouxe: Cadastro.trouxe(c).length };
   },
 };

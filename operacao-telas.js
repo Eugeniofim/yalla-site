@@ -65,16 +65,34 @@ function opContaOpts(sel) {
     + `<optgroup label="Fora do seu caixa"><option value="${CONTA_PRESTADOR}" ${sel === CONTA_PRESTADOR ? 'selected' : ''}>Pago no dia direto ao guia/motorista</option></optgroup>`;
 }
 
+/* O HOTEL, O ENCONTRO E A DURAÇÃO PARA O GUIA (02/12/2026, a Milla: "Ordem de serviço pro guia: não precisa 'no seu
+   hotel'", "Duração do tour tem que mostrar quando mandar pro guia tb", "E hotel/encontro"). "No seu hotel em Dubai"
+   é a frase do site para o CLIENTE; para o guia vira o hotel do cliente (o da ficha; senão o do orçamento no dia). */
+function opHotelDoServico(b) {
+  const c = b && b.clienteId ? Cadastro.get(b.clienteId) : null;
+  return String((b && b.viagem && b.viagem.hotel) || (c && c.viagem && c.viagem.hotel) || (typeof oyHotelNoDia === 'function' ? oyHotelNoDia(b, c) : '') || '').trim();
+}
+function opEncontroGuia(b, x) {
+  const hotel = opHotelDoServico(b), pt = typeof pontoDoServico === 'function' ? pontoDoServico(b) : null;
+  /* o ponto cadastrado ("No seu hotel" + "O motorista busca na recepção…") ou o texto do passeio ("No seu hotel em Dubai") */
+  const e = pt ? { nome: String(pt.nome || '').trim(), endereco: pt.endereco || '', instrucoes: pt.instrucoes || '' }
+    : { nome: String(b.origem || noIdioma(x && x.meeting) || '').trim(), endereco: '', instrucoes: '' };
+  if (/^no seu hotel\b/i.test(e.nome)) return { ...e, nome: hotel ? `${hotel} (hotel do cliente)` : 'No hotel do cliente', hotel, noHotel: !!hotel };
+  return { ...e, nome: e.nome ? e.nome.replace(/\bseu hotel\b/gi, 'hotel do cliente') : 'combinar', hotel, noHotel: false };
+}
+const opDuracao = (b, x) => { const d = String(noIdioma(x && x.duration) || '').trim(); return /\d/.test(d) ? d : b.horaFim ? 'até ' + b.horaFim : ''; };
 /* A mensagem para quem vai fazer o servico — "manda um WhatsApp aqui
    dentro mesmo pro motorista". Tudo que a guia precisa saber, sem ligar. */
 function opMsgPrestador(b) {
-  const nd = Op.noDia(b);
+  const nd = Op.noDia(b), x = Tours.get(b.tourId), dur = opDuracao(b, x), enc = opEncontroGuia(b, x);
   const linhas = [
     `Oi ${opPrimeiro((Equipe.get(b.prestadorId) || {}).nome)}! Confirmando o serviço:`,
     `• ${opNomeServ(b)}`,
-    `• ${fmtDate(b.date)} às ${b.time} · ${b.pax} ${b.pax > 1 ? 'pessoas' : 'pessoa'}${b.veiculo ? ' · ' + b.veiculo : ''}`,
-    `• Cliente: ${b.name}${b.whats ? ' · ' + b.whats : ''}`,
+    `• ${fmtDate(b.date)} às ${b.time}${dur ? ' · ' + dur : ''} · ${b.pax} ${b.pax > 1 ? 'pessoas' : 'pessoa'}${b.veiculo ? ' · ' + b.veiculo : ''}`,
   ];
+  if (!b.origem && enc.nome !== 'combinar') linhas.push(`• Encontro: ${enc.nome}${enc.endereco ? ' — ' + enc.endereco : ''}`);
+  if (enc.hotel && !enc.noHotel && ![b.origem, b.destino, enc.nome].some(t => String(t || '').toLowerCase().includes(enc.hotel.toLowerCase()))) linhas.push(`• Hotel do cliente: ${enc.hotel}`);
+  linhas.push(`• Cliente: ${b.name}${b.whats ? ' · ' + b.whats : ''}`);
   if (b.voo) linhas.push(`• Voo: ${b.voo}`);
   if (b.origem) linhas.push(`• Buscar em: ${b.origem}`);
   if (b.destino) linhas.push(`• Levar para: ${b.destino}`);
@@ -776,7 +794,10 @@ function admFicha(arg) {
   const idade = idadeDe(c.nasc);
   const { pedidos, orcamentos } = Fichas.doCliente(k, c.whats, c.email);
   const tfs = Tarefas.doCliente(k, c.whats).concat(Tarefas.all().filter(t => t.clienteKey === 'c:' + c.id));
-  const v = c.viagem || {};
+  /* a viagem: o que ela escreveu na ficha; o que falta vem do orçamento (orcamento-yalla.js, 02/12/2026) */
+  const vm = c.viagem || {}, v = typeof oyViagemDe === 'function' ? oyViagemDe(c) : vm, vAuto = v._auto || {};
+  const vCampo = (k, rot) => `<span><small>${rot}${vAuto[k] ? ` <em class="fc-auto" title="vem do orçamento ${esc(vAuto[k])}; para trocar, edite aqui ou no orçamento">· do ${esc(vAuto[k])}</em>` : ''}</small><b>${esc(v[k] || '—')}</b></span>`;
+  const vPh = (k, padrao) => esc(vAuto[k] ? v[k] : padrao || '');
   /* quem viaja com ela: todo mundo que ja esteve num passeio com ela */
   const junto = new Map();
   for (const b of ativas) for (const p of participantesDe(b)) if (p.clienteId !== c.id && _nomeN(p.nome) !== _nomeN(c.nome)) {
@@ -799,7 +820,7 @@ function admFicha(arg) {
       <td><button class="mini" data-abre="fc-${esc(b.id)}" aria-label="abrir o serviço">abrir</button></td></tr>
       <tr class="fc-det" id="fc-${esc(b.id)}" hidden><td colspan="8">${opCardServico(b, { comData: true })}</td></tr>`;
   };
-  const somaTot = prox.reduce((s2, b) => s2 + (+b.total || 0), 0), somaPago = prox.reduce((s2, b) => s2 + Bookings.paid(b), 0), somaDia = prox.reduce((s2, b) => s2 + Op.noDia(b).valor, 0);
+  const somaTot = prox.reduce((s2, b) => s2 + (+b.total || 0), 0), somaPago = prox.reduce((s2, b) => s2 + Bookings.paid(b), 0), somaDia = Math.max(0, Math.round(prox.reduce((s2, b) => s2 + Op.noDia(b).valor - (Op.restoPara(b) === 'ingrid' ? Math.max(0, Bookings.paid(b) - (+b.total || 0)) : 0), 0) * 100) / 100);   /* o troco desconta (02/12/2026) */
   /* o historico: tudo em ordem, do mais novo para o mais antigo */
   const hist = [];
   for (const b of bs) hist.push({ d: b.date, ico: b.status === 'cancelled' ? '✕' : '🏛️', txt: `${nomeDoServico(b)} · ${b.pax}p${b.clienteId !== c.id ? ' (veio junto)' : ''}${b.status === 'cancelled' ? ' · cancelado' : ''}`, v: b.clienteId === c.id ? valorReserva(b, b.total) : '' });
@@ -840,11 +861,11 @@ function admFicha(arg) {
 
     <section class="card">
       <div class="rp-cab"><h3>A viagem</h3><button class="mini" data-abre="fcViagem">editar</button></div>
-      <div class="fc-viagem"><span><small>Hotel</small><b>${esc(v.hotel || '—')}</b></span><span><small>Chegada</small><b>${esc(v.chegada || '—')}</b></span>
-        <span><small>Partida</small><b>${esc(v.partida || '—')}</b></span><span><small>Bagagem</small><b>${esc(v.bagagem || '—')}</b></span></div>
+      <div class="fc-viagem">${vCampo('hotel', 'Hotel')}${vCampo('chegada', 'Chegada')}
+        ${vCampo('partida', 'Partida')}${vCampo('bagagem', 'Bagagem')}</div>
       <div class="svc-form" id="fcViagem" hidden><div class="frow">
-        <label class="fld">Hotel<input id="fvHotel" value="${esc(v.hotel || '')}"></label><label class="fld">Chegada (voo, dia)<input id="fvCheg" value="${esc(v.chegada || '')}"></label></div>
-        <div class="frow"><label class="fld">Partida<input id="fvPart" value="${esc(v.partida || '')}"></label><label class="fld">Bagagem<input id="fvBag" value="${esc(v.bagagem || '')}" placeholder="2x23kg + 2x10kg"></label></div>
+        <label class="fld">Hotel<input id="fvHotel" value="${esc(vm.hotel || '')}" placeholder="${vPh('hotel')}"></label><label class="fld">Chegada (voo, dia)<input id="fvCheg" value="${esc(vm.chegada || '')}" placeholder="${vPh('chegada')}"></label></div>
+        <div class="frow"><label class="fld">Partida<input id="fvPart" value="${esc(vm.partida || '')}" placeholder="${vPh('partida')}"></label><label class="fld">Bagagem<input id="fvBag" value="${esc(vm.bagagem || '')}" placeholder="${vPh('bagagem', '2x23kg + 2x10kg')}"></label></div>
         <button class="cta sm" id="fvSalva">Salvar</button></div>
 
       ${(() => { const alvo = prox.find(b => (b.status || 'confirmed') === 'confirmed'), n = prox.filter(b => (b.status || 'confirmed') === 'confirmed').length;
@@ -2025,7 +2046,7 @@ function opDocServico(id) {
   const b = Bookings.get(id);
   if (!b) return go('/adm/today');
   const x = Tours.get(b.tourId), pres = b.prestadorId ? Equipe.get(b.prestadorId) : null;
-  const nd = Op.noDia(b), pt = pontoDoServico(b);
+  const nd = Op.noDia(b), enc = opEncontroGuia(b, x);
   const quem = participantesDe(b);
   const corpo = `
     <div class="doc-grande"><small>Serviço</small><b class="mono">${esc(b.code)}</b></div>
@@ -2037,10 +2058,10 @@ function opDocServico(id) {
       <dt>Quem vai</dt><dd>${quem.map(q => `${esc(q.nome)}${idadeDe(q.nasc) != null ? ' (' + idadeDe(q.nasc) + ')' : ''}`).join(', ') || esc(b.name)} · ${b.pax} ${b.pax > 1 ? 'pessoas' : 'pessoa'}</dd>
       ${b.veiculo ? `<dt>Veículo</dt><dd>${esc(b.veiculo)}${b.malas ? ' · ' + esc(b.malas) : ''}</dd>` : ''}
       ${b.voo ? `<dt>Voo</dt><dd>${esc(b.voo)}</dd>` : ''}
-      <dt>Encontro</dt><dd>${pt ? `${esc(pt.nome)}${pt.endereco ? `<br><small>${esc(pt.endereco)}</small>` : ''}${pt.instrucoes ? `<br><small>${esc(pt.instrucoes)}</small>` : ''}` : esc(b.origem || noIdioma(x && x.meeting) || 'combinar')}</dd>
+      <dt>Encontro</dt><dd>${esc(enc.nome)}${enc.endereco ? `<br><small>${esc(enc.endereco)}</small>` : ''}${enc.instrucoes ? `<br><small>${esc(enc.instrucoes)}</small>` : ''}</dd>
       ${b.destino ? `<dt>Levar para</dt><dd>${esc(b.destino)}</dd>` : ''}
       ${b.obsOp ? `<dt>Observação</dt><dd>${esc(b.obsOp)}</dd>` : ''}
-      ${(b.viagem || (Cadastro.get(b.clienteId) || {}).viagem || {}).hotel ? `<dt>Hotel</dt><dd>${esc((b.viagem || (Cadastro.get(b.clienteId) || {}).viagem).hotel)}</dd>` : ''}
+      ${enc.hotel && !enc.noHotel ? `<dt>Hotel</dt><dd>${esc(enc.hotel)}</dd>` : ''}
     </dl>
     <div class="doc-pag ${nd.valor > 0 && nd.para === 'prestador' ? 'falta' : 'ok'}">
       ${nd.valor > 0 && nd.para === 'prestador' ? `<b>Receber do cliente no dia: ${eur(nd.valor)}.</b>` : `<b>Nada a receber do cliente no dia.</b>`}
@@ -3403,6 +3424,8 @@ const ATALHO = {
   pagto(jaEscolhida, daFicha) {
     const d = opJanela('💵 Registrar pagamento', `<p class="why">Quem pagou?</p><input class="at-q" type="search" placeholder="🔎 nome, código ou WhatsApp"><div class="at-lista"></div><div id="atPg"></div>`);
     const escolhe = (b0) => {
+      /* o troco de um serviço da viagem passa primeiro para o que ainda deve (orcamento-yalla.js, 02/12/2026) */
+      try { if (typeof oyTrocoDaViagem === 'function') oyTrocoDaViagem(b0); } catch (e) {}
       const via = pgViagem(b0, daFicha); if (!via.length) { d.close(); toast('Esta viagem já está paga ✓'); return; }
       const b = via[0], varios = via.length > 1;
       const marcadas = () => varios ? via.filter(x => { const c = d.querySelector(`[data-pgb="${x.id}"]`); return !c || c.checked; }) : via;

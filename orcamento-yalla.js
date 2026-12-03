@@ -606,6 +606,41 @@ if (typeof admFicha === 'function') {
   };
 }
 
+/* A VIAGEM SAI DO ORÇAMENTO (02/12/2026, a Milla: "Hotel do Orçamento tem que já sair automático na ficha" e
+   "E no kit viagem"). O que ela não escreveu à mão na ficha (hotel, chegada, partida, bagagem) vem do orçamento
+   da viagem: o fechado mais novo; sem fechado, o mais novo que tem dados de viagem. Calculado, não copiado: mudou o
+   hotel no orçamento, muda na ficha, no kit e na ordem de serviço. O que ela escreve na ficha vale mais. */
+function oyOrcDaViagem(c) {
+  if (!c) return null;
+  const l = oyOrcsDoCliente(c).slice().sort((a, b) => String(b.criado || '').localeCompare(String(a.criado || '')));
+  const temViagem = (x) => (x.chegada && x.chegada.data) || (x.partida && x.partida.data) || oyHoteis(x).length;
+  return l.find(x => x.status === 'fechado') || l.find(temViagem) || null;
+}
+function oyHotelTexto(o) {
+  const hs = o ? oyHoteis(o) : [];
+  if (hs.length < 2) return hs.length ? String(hs[0].nome).trim() : '';
+  return hs.map(h => String(h.nome).trim() + (h.de || h.ate ? ` (${[oyDM(h.de), oyDM(h.ate)].filter(Boolean).join(' a ')})` : '')).join(' · ');
+}
+const oyQuando = (x) => x && x.data ? [oyDM(x.data), x.hora, x.voo ? 'voo ' + x.voo : ''].filter(Boolean).join(' · ') : '';
+function oyViagemDe(c) {
+  const v = { ...((c && c.viagem) || {}) }, auto = {};
+  const o = oyOrcDaViagem(c);
+  if (o) {
+    const d = { hotel: oyHotelTexto(o), chegada: oyQuando(o.chegada), partida: oyQuando(o.partida), bagagem: String(o.bagagem || '').trim() };
+    for (const k of Object.keys(d)) if (!String(v[k] || '').trim() && d[k]) { v[k] = d[k]; auto[k] = o.num; }
+  }
+  v._auto = auto;
+  return v;
+}
+/* o hotel do cliente no dia do serviço (orçamento com 2 hotéis: o daquele período) */
+function oyHotelNoDia(b, c) {
+  const o = (b && b.orcamentoId && Orc.get(b.orcamentoId)) || oyOrcDaViagem(c); if (!o) return '';
+  const hs = oyHoteis(o); if (!hs.length) return '';
+  if (hs.length === 1 || !b || !b.date) return hs.length === 1 ? String(hs[0].nome).trim() : oyHotelTexto(o);
+  const h = hs.find(x => x.de && x.de <= b.date && (!x.ate || b.date < x.ate)) || hs.filter(x => x.de && x.de <= b.date).pop() || hs[0];
+  return String(h.nome).trim();
+}
+
 /* ---------- 2. a proposta: os dados que vão para o cliente ---------- */
 function ppDados(o) {
   const g = (typeof APP_CONFIG !== 'undefined' && APP_CONFIG.guia) || {};
@@ -2222,8 +2257,8 @@ function oyConfere(o) {
   const ativas = bs.filter(b => b.status !== 'cancelled');
   r.reservas = oyCent(ativas.reduce((t, b) => t + (+b.total || 0), 0));
   /* quanto vai faltar pagar depois de acertar (o pago continua; o que saiu não conta) */
-  r.falta = oyCent(ativas.filter(b => !r.saiu.includes(b)).reduce((t, b) => t + Math.max(0, (r.alvos.has(b.id) ? r.alvos.get(b.id) : +b.total || 0) - Bookings.paid(b)), 0)
-    + [...r.alvoNovo.values()].reduce((t, v) => t + v, 0));
+  r.falta = Math.max(0, oyCent(ativas.filter(b => !r.saiu.includes(b)).reduce((t, b) => t + (r.alvos.has(b.id) ? r.alvos.get(b.id) : +b.total || 0) - Bookings.paid(b), 0)
+    + [...r.alvoNovo.values()].reduce((t, v) => t + v, 0)));
   return r;
 }
 const oyTemAcerto = (o) => { const c = oyConfere(o); return c.valores.length + c.pessoas.length + c.novos.length + c.saiu.length > 0; };
@@ -2251,6 +2286,48 @@ function oyCriaReserva(o, i, valor) {
   o.bookingIds = [...new Set([...(o.bookingIds || []), b.id])];
   return b;
 }
+/* O TROCO PRESO (02/12/2026, a Milla: "Orçamento final seria 8.330, faltando 2,974 mas aparece faltando 2,980.62").
+   O pagamento de uma reserva era do valor ANTIGO; o orçamento baixou aquele serviço (349 pago 355,62) e subiu outros.
+   A viagem devia 2.974, mas o app somava só o que falta de cada reserva (2.980,62) e não descontava os 6,62 de troco.
+   Agora: (1) "o que falta" da viagem e do cliente é o total menos o pago (o troco de uma desconta da outra);
+   (2) no acerto e ao registrar pagamento, o troco passa para o serviço que ainda deve (mesma data, conta e forma:
+   o extrato soma igual), para nenhum voucher dizer "falta" do que já foi pago. O pago no dia ao guia não se mexe. */
+const oySobra = (b) => b && b.status !== 'cancelled' ? Math.max(0, oyCent(Bookings.paid(b) - (+b.total || 0))) : 0;
+function oyFaltaDoOrc(o) {
+  const bs = oyTodasDoOrc(o).filter(b => b.status !== 'cancelled');
+  return Math.max(0, oyCent(bs.reduce((t, b) => t + (+b.total || 0) - Bookings.paid(b), 0)));
+}
+function oyTroco(lista) {
+  const prest = typeof CONTA_PRESTADOR !== 'undefined' ? CONTA_PRESTADOR : '\u0000';
+  const bs = (lista || []).filter(b => b && b.status !== 'cancelled' && Array.isArray(b.payments) && (typeof Op === 'undefined' || Op.restoPara(b) === 'ingrid'))
+    .sort((x, y) => ((x.date || '') + (x.time || '')).localeCompare((y.date || '') + (y.time || '')));
+  const mudou = new Set();
+  for (const b of bs) {
+    let sobra = oySobra(b);
+    for (const d of bs) {
+      if (sobra < 0.01) break;
+      if (d === b || (d.moeda || '') !== (b.moeda || '')) continue;
+      let v = oyCent(Math.min(sobra, Bookings.due(d)));
+      for (let k = b.payments.length - 1; k >= 0 && v >= 0.01; k--) {
+        const p = b.payments[k]; if (p.conta === prest || !(+p.amount > 0)) continue;
+        const q = oyCent(Math.min(v, +p.amount)), antes = Bookings.paid(d);
+        p.amount = oyCent(+p.amount - q);
+        d.payments.push({ ...p, amount: q, kind: antes + q >= (+d.total || 0) - 0.004 ? (antes > 0 ? 'balance' : 'full') : 'deposit', trocoDe: b.code || b.id });
+        if (!(p.amount > 0)) b.payments.splice(k, 1);
+        v = oyCent(v - q); sobra = oyCent(sobra - q); mudou.add(b); mudou.add(d);
+      }
+    }
+  }
+  if (mudou.size) { oySincroniza = true; try { for (const b of mudou) _opSaveBooking(b); } finally { oySincroniza = false; } }
+  return mudou.size;
+}
+/* antes de registrar pagamento: o troco das viagens (orçamentos) deste cliente vai para o que ainda deve */
+function oyTrocoDaViagem(b0) {
+  if (!b0) return 0;
+  const ids = new Set((DB.bookings || []).filter(x => x === b0 || (b0.clienteId && x.clienteId === b0.clienteId)).map(x => x.orcamentoId).filter(Boolean));
+  let n = 0; for (const id of ids) n += oyTroco(DB.bookings.filter(x => x.orcamentoId === id));
+  return n;
+}
 /* acerta as reservas pelo orçamento. tudo=false (o automático, enquanto ela edita): só valor e pessoas;
    serviço novo e serviço que saiu esperam o toque dela em "acertar as reservas" */
 function oyAcerta(o, { tudo = true } = {}) {
@@ -2267,8 +2344,9 @@ function oyAcerta(o, { tudo = true } = {}) {
     for (const b of c.saiu) { Bookings.cancel(b.id); r.cancelou++; }
     if (r.criou) _opSave();
   }
+  try { if (oyTroco(oyTodasDoOrc(o))) r.mudou = Math.max(r.mudou, 1); } catch (e) {}
   try { if ((r.criou || r.cancelou || r.mudou) && typeof Tarefas !== 'undefined' && Tarefas.sincroniza) Tarefas.sincroniza(); } catch (e) {}
-  r.falta = oyCent(oyTodasDoOrc(o).filter(b => b.status !== 'cancelled').reduce((t, b) => t + Math.max(0, Bookings.due(b)), 0));
+  r.falta = oyFaltaDoOrc(o);
   return r;
 }
 /* enquanto ela edita o orçamento fechado: mudou dinheiro ou pessoas → as reservas acompanham na hora */
@@ -2306,7 +2384,7 @@ function oyAcertoHtml(o) {
     ...c.novos.map(i => `${opCurta(i.data)} ${nomeI(i)}: serviço novo, vira reserva (${oyM(c.alvoNovo.get(i.id), m)})`),
     ...c.saiu.map(b => `${opCurta(b.date)} ${nomeDoServico(b)}: saiu do orçamento, a reserva é cancelada`)];
   if (!linhas.length) {
-    const falta = oyCent(oyTodasDoOrc(o).filter(b => b.status !== 'cancelled').reduce((t, b) => t + Math.max(0, Bookings.due(b)), 0));
+    const falta = oyFaltaDoOrc(o);
     return falta > 0 ? `<div class="oy-acerto pago"><span>Falta pagar <b>${esc(oyM(falta, m))}</b> desta viagem.</span><button type="button" class="mini strong" data-oypag="${esc(o.id)}">registrar pagamento</button></div>` : '';
   }
   return `<div class="oy-acerto" role="status"><b>O orçamento mudou depois do Fechou</b>

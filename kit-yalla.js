@@ -122,6 +122,12 @@ function kitHotel(bs) {
   for (const x of bs) if (trf(x) && voucherTipoTransfer(x) === 'partida' && String(x.origem || '').trim() && !KIT_NAO_HOTEL.test(String(x.origem).trim())) return String(x.origem).trim();
   return '';
 }
+/* o hotel da ficha: o que ela escreveu; em branco, o do orçamento da viagem (oyViagemDe, orcamento-yalla.js) */
+function kitHotelFicha(c) {
+  if (!c) return '';
+  const v = typeof oyViagemDe === 'function' ? oyViagemDe(c) : (c.viagem || {});
+  return String(v.hotel || '').trim();
+}
 function kitDurMin(x, trf) {
   if (trf) return 60;
   const m = String((x && x.duration) || '').match(/(\d+)\s*h(?:\s*(\d{1,2}))?/i);
@@ -205,8 +211,8 @@ async function kitDados(chave) {
   const bs = kitReservas(chave); if (!bs.length) return null;
   const c = bs[0].clienteId && typeof Cadastro !== 'undefined' ? Cadastro.get(bs[0].clienteId) : null;
   const aj = kitAjuste(chave);
-  /* o hotel: o que ela escreveu no kit > o do transfer > o da ficha do cliente */
-  const hotel = String(aj.hotel || '').trim() || kitHotel(bs) || String((c && c.viagem && c.viagem.hotel) || '').trim();
+  /* o hotel: o que ela escreveu no kit > o do transfer > o da ficha do cliente > o do orçamento (02/12/2026) */
+  const hotel = String(aj.hotel || '').trim() || kitHotel(bs) || kitHotelFicha(c);
   const sv = bs.map(b => kitServico(b, hotel));
   const st = DB.settings;
   const d = { v: 1, nome: (c && c.nome) || bs[0].name || '', periodo: kitPeriodo(sv), servicos: sv, dicas: kitDicas(), parceiros: kitParceiros(),
@@ -506,7 +512,7 @@ async function admKit(chave) {
   const voltar = Kit._volta ? '#' + Kit._volta : (bs[0].clienteId ? '#/adm/clients/' + encodeURIComponent('c:' + bs[0].clienteId) : '#/adm/clients/' + encodeURIComponent(chave));
   /* onde o cliente fica: o que ela escreveu, ou o que o app descobriu (o placeholder mostra) */
   const aj = kitAjuste(chave), cidAuto = kitBaseAuto(d.servicos) || baseNome() || 'Dubai';
-  const hotelAuto = kitHotel(bs) || String((c && c.viagem && c.viagem.hotel) || '').trim();
+  const hotelAuto = kitHotel(bs) || kitHotelFicha(c);
   app.innerHTML = `<div class="ktTela">
     <div class="doc-barra ktBarra"><a class="mini" href="${esc(voltar)}">← voltar</a>
       <span class="ktAcs"><button class="mini" id="ktCopia">Copiar link</button><button class="mini" id="ktZap">Mandar no WhatsApp</button><button class="mini" id="ktMail">Mandar por e-mail</button><button class="cta sm" id="ktPdf">Gerar PDF</button></span></div>
@@ -517,7 +523,7 @@ async function admKit(chave) {
       <label class="optin"><input type="radio" name="ktVal" value="total" ${so ? 'checked' : ''}><span><b>Só o total da viagem</b><small>o cliente não vê o valor de cada passeio (no link, no PDF e no e-mail)</small></span></label>
       ${e && e.em ? `<p class="why">✉️ Reserva mandada por e-mail para ${esc(e.para || '')} em ${esc(new Date(e.em).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }))}.</p>` : ''}</section>`; })()}
     <section class="card ktEd ktOnde"><h3>Onde o cliente fica</h3>
-      <p class="why">Sai no título do kit e em "Sua base em…". Em branco, o app descobre pelo hotel e pelo ponto de encontro: agora está <b>${esc(d.base || cidAuto)}</b>.</p>
+      <p class="why">Sai no título do kit e em "Sua base em…". Em branco, o app descobre pelo hotel e pelo ponto de encontro: agora está <b>${esc(d.base || cidAuto)}</b>${!String(aj.hotel || '').trim() && hotelAuto ? `, hotel <b>${esc(hotelAuto)}</b>` : ''}.</p>
       <div class="frow"><label class="fld">Cidade<input id="ktBase" list="ktBaseL" maxlength="40" autocomplete="off" value="${esc(aj.base || '')}" placeholder="${esc(cidAuto)}"></label>
         <label class="fld">Hotel<input id="ktHotel" maxlength="120" autocomplete="off" value="${esc(aj.hotel || '')}" placeholder="${esc(hotelAuto || 'nome do hotel (opcional)')}"></label></div>
       <datalist id="ktBaseL">${KIT_CIDADES.map(([n]) => `<option value="${esc(n)}">`).join('')}</datalist>
